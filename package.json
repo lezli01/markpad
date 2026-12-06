@@ -41,7 +41,7 @@
     "@tauri-apps/plugin-opener": "^2.7.2",
     "@viz-js/viz": "^3.31.0",
     "codemirror": "^6.0.2",
-    "dompurify": "^3.4.17",
+    "dompurify": "^3.5.1",
     "markdown-it": "^15.0.3",
     "markdown-it-anchor": "^10.0.0",
     "mermaid": "^12.2.0",
