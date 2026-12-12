@@ -56,10 +56,13 @@ export type EditorHandle = {
   applyScrollSnapshot(effect: StateEffect<unknown>): void;
   format(action: FormatAction): void;
   runDataAction(action: DataAction): void;
-  search(query: string): SearchStatus;
+  /** Select the match nearest the caret, or nearest `fromLine` when given. */
+  search(query: string, fromLine?: number): SearchStatus;
   findNext(): SearchStatus;
   findPrevious(): SearchStatus;
   clearSearch(): void;
+  /** Source line of the selected match, or of the top of the viewport. */
+  getSearchLine(): number | null;
   getSelectedText(): string;
   focus(): void;
   /** Put the caret at the start of a line and scroll it into view: centred
@@ -404,11 +407,15 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
         // A toolbar click moves focus to the button; return it to the document.
         view.focus();
       },
-      search: (query) => {
+      search: (query, fromLine) => {
         const view = viewRef.current;
-        return view
-          ? setDocumentSearch(view, query)
-          : { current: 0, total: 0 };
+        if (!view) return { current: 0, total: 0 };
+        if (fromLine !== undefined) {
+          const { doc } = view.state;
+          const line = Math.min(doc.lines, Math.max(1, Math.floor(fromLine)));
+          view.dispatch({ selection: { anchor: doc.line(line).from } });
+        }
+        return setDocumentSearch(view, query);
       },
       findNext: () => {
         const view = viewRef.current;
@@ -425,6 +432,18 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
       clearSearch: () => {
         const view = viewRef.current;
         if (view) clearDocumentSearch(view);
+      },
+      getSearchLine: () => {
+        const view = viewRef.current;
+        if (!view) return null;
+        if (getDocumentSearchStatus(view.state).current === 0) {
+          return view.state.doc.lineAt(
+            view.lineBlockAtHeight(
+              view.scrollDOM.getBoundingClientRect().top - view.documentTop,
+            ).from,
+          ).number;
+        }
+        return view.state.doc.lineAt(view.state.selection.main.from).number;
       },
       getSelectedText: () => {
         const view = viewRef.current;

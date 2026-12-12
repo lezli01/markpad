@@ -54,6 +54,12 @@ between the editor and preview maps positions through source-line anchors
 (`src/lib/scrollSync.ts`) rather than pixel ratios, so tall images and long
 code blocks don't drift.
 
+Copy buttons (`src/lib/codeCopy.ts`) are added to the rendered DOM afterwards.
+Find in the preview (`src/lib/previewSearch.ts`) searches the displayed text and
+paints matches with the CSS Custom Highlight API, which leaves that DOM alone.
+The preview owns the search only when it is the sole pane; otherwise the editor
+does, and the preview just highlights.
+
 ## Diagrams
 
 A fenced block in a diagram language (`src/lib/diagrams.ts` decides which)
