@@ -196,6 +196,64 @@ body {
   font-size: 0.85em;
 }
 
+/* Copy buttons (see lib/codeCopy.ts). The wrapper takes over the margin of the
+   block inside it, so the button lines up with the block's own corner. */
+.markpad-code {
+  position: relative;
+  margin: 0.75rem 0;
+}
+
+.markpad-preview .markpad-code > pre {
+  margin: 0;
+}
+
+.markpad-copy {
+  position: absolute;
+  top: 0.375rem;
+  right: 0.375rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.375rem;
+  background: var(--panel);
+  color: var(--muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 120ms;
+}
+
+.markpad-code:hover > .markpad-copy,
+.markpad-diagram:hover > .markpad-copy,
+.markpad-copy:focus-visible,
+.markpad-copy:not([data-copy-state="idle"]) {
+  opacity: 1;
+}
+
+.markpad-copy:hover {
+  color: var(--text);
+}
+
+.markpad-copy:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.markpad-copy[data-copy-state="copied"] {
+  color: var(--accent);
+}
+
+.markpad-copy[data-copy-state="failed"] {
+  color: #f59e0b; /* amber-500, as in <ErrorBanner /> */
+}
+
+@media (hover: none) {
+  .markpad-copy {
+    opacity: 1;
+  }
+}
+
 .markpad-preview blockquote {
   margin: 0.75rem 0;
   padding: 0.25rem 0 0.25rem 0.75rem;
@@ -233,6 +291,7 @@ body {
    verbatim source, which stays in the DOM so a diagram can be redrawn on a
    theme change and is shown only when the engine rejected it. */
 .markpad-diagram {
+  position: relative; /* for its copy button */
   margin: 1rem 0;
 }
 
@@ -275,7 +334,7 @@ body {
    as the same kind of "look at this" as a failed JSON action. */
 .markpad-diagram-message {
   margin: 0 0 0.5rem;
-  padding: 0.5rem 0.75rem;
+  padding: 0.5rem 2.5rem 0.5rem 0.75rem; /* clear of the copy button */
   border-left: 2px solid #f59e0b; /* amber-500 */
   border-radius: 0.25rem;
   background: rgb(245 158 11 / 0.1);

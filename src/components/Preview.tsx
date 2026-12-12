@@ -6,7 +6,15 @@ import {
   useMemo,
   useRef,
 } from "react";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import {
+  copyTextFor,
+  findCopyButton,
+  mountCopyButtons,
+  setCopyState,
+  type CopyState,
+} from "../lib/codeCopy";
 import { headingSlug, renderMarkdown } from "../lib/markdown";
 import { findLink, resolveLinkAction } from "../lib/previewLinks";
 import {
@@ -50,6 +58,29 @@ type PreviewProps = {
 // diagram feels immediate.
 const NEW_DIAGRAM_DELAY_MS = 180;
 
+// How long a copy button shows its outcome before turning back into a copy icon.
+const COPY_FEEDBACK_MS = 1500;
+
+const copyResetTimers = new WeakMap<HTMLElement, number>();
+
+async function copyCode(button: HTMLElement): Promise<void> {
+  const text = copyTextFor(button);
+  if (text === null) return;
+  let outcome: CopyState = "copied";
+  try {
+    await writeText(text);
+  } catch (error) {
+    console.warn("Failed to copy code:", error);
+    outcome = "failed";
+  }
+  setCopyState(button, outcome);
+  window.clearTimeout(copyResetTimers.get(button));
+  copyResetTimers.set(
+    button,
+    window.setTimeout(() => setCopyState(button, "idle"), COPY_FEEDBACK_MS),
+  );
+}
+
 const Preview = forwardRef<PreviewHandle, PreviewProps>(function Preview(
   { markdown, theme, documentPath, onOpenDocument, onScroll },
   ref,
@@ -67,6 +98,13 @@ const Preview = forwardRef<PreviewHandle, PreviewProps>(function Preview(
       // auxclick also fires for the right button; only a middle-click is a
       // link activation (one that would otherwise open a new window).
       if (event.type === "auxclick" && event.button !== 1) return;
+      const copyButton = findCopyButton(event.target);
+      if (copyButton) {
+        // Raw HTML can put a block of code inside a link; only copy then.
+        event.preventDefault();
+        if (event.type === "click") void copyCode(copyButton);
+        return;
+      }
       const href = findLink(event.target);
       if (href === null) return;
       // We own every link outcome, so never let the click fall through to the
@@ -109,6 +147,11 @@ const Preview = forwardRef<PreviewHandle, PreviewProps>(function Preview(
     (event: React.FormEvent<HTMLDivElement>) => event.preventDefault(),
     [],
   );
+
+  // Before paint, so the buttons are never seen arriving.
+  useLayoutEffect(() => {
+    if (divRef.current) mountCopyButtons(divRef.current);
+  }, [html]);
 
   // Draw every diagram in the pane that has already been rendered, and report
   // back the ones that still need an engine. Reading the DOM afresh each time is
