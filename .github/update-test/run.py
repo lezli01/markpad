@@ -99,7 +99,7 @@ subprocess.Popen([str(exe)], stdout=log, stderr=log, start_new_session=not windo
 deadline = time.time() + 180
 while time.time() < deadline and "/offered-download-page" not in requests and not (requests.count("/latest.json") >= 2 and current() == "0.14.2"):
     time.sleep(2)
-time.sleep(3)
+time.sleep(15 if fmt == "rpm" else 3)  # rpm: time for a download that must not happen
 
 session = json.loads((data / "session.json").read_text())
 texts = {i["name"]: i["text"] for i in session["items"]}
@@ -114,7 +114,7 @@ checks = {
 }
 if fmt == "rpm":  # Told about the update, but never installs it.
     checks = {
-        "offers the download page": "/offered-download-page" in requests,
+        "checked, then offered the download page once": requests == ["/latest.json", "/offered-download-page"],
         "nothing downloaded": "/app.rpm" not in requests,
         "still 0.14.1": current() == "0.14.1",
         "still running": processes() == 1,
