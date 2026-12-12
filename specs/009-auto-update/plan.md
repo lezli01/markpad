@@ -97,6 +97,14 @@ waits for 3 seconds without typing and for other dialogs to close.
 5. `ci(release)`: signing, `latest.json`, and its check
 6. `docs`: README, `SECURITY.md`, and architecture notes
 
+## Changes after testing
+
+- **rpm is notify-only.** The updater runs `rpm -U`. Current Fedora (rpm 6) refuses
+  unsigned packages; Fedora 42 accepted them. Signing would not be enough, because
+  each user would have to import the key first. `useUpdates` detects an rpm install
+  and the buttons open the release page instead. `latest.json` keeps its rpm entry,
+  which the check needs.
+
 ## Testing
 
 **Unit (vitest)**: skip and later rules, newer-than-skipped, Check now ignoring a
@@ -109,7 +117,7 @@ The workflow is removed before merge. For each of the six formats:
 
 - update with an edited file and an untitled draft open, and confirm both return
 - confirm the relaunched app is the new version and a single running instance
-- decline the password prompt (deb, rpm) and confirm the old version still works
+- decline the password prompt (deb) and confirm the old version still works
 
 Once per operating system: reject a bundle signed with the wrong key, and run a
 check while offline.
