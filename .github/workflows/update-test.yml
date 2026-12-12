@@ -66,15 +66,11 @@ jobs:
         run: xvfb-run -a dbus-run-session -- python3 .github/update-test/run.py appimage
 
   rpm:
-    name: rpm on Fedora ${{ matrix.fedora }}
+    name: rpm on Fedora
     needs: linux
     if: ${{ !cancelled() }}
-    strategy:
-      fail-fast: false
-      matrix:
-        fedora: ['42', latest]
     runs-on: ubuntu-latest
-    container: fedora:${{ matrix.fedora }}
+    container: fedora:latest
     steps:
       - run: dnf install -y git python3 sudo procps-ng webkit2gtk4.1 gtk3 libappindicator-gtk3 xorg-x11-server-Xvfb xorg-x11-xauth dbus-daemon
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

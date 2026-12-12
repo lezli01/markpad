@@ -97,7 +97,7 @@ subprocess.Popen([str(exe)], stdout=log, stderr=log, start_new_session=not windo
 
 # A second check can only come from the relaunched app.
 deadline = time.time() + 180
-while time.time() < deadline and not (requests.count("/latest.json") >= 2 and current() == "0.14.2"):
+while time.time() < deadline and "/offered-download-page" not in requests and not (requests.count("/latest.json") >= 2 and current() == "0.14.2"):
     time.sleep(2)
 time.sleep(3)
 
@@ -112,6 +112,13 @@ checks = {
     "unsaved edit kept": texts.get(edited.name) == "edited, unsaved",
     "file on disk untouched": edited.read_text() == "original",
 }
+if fmt == "rpm":  # Told about the update, but never installs it.
+    checks = {
+        "offers the download page": "/offered-download-page" in requests,
+        "nothing downloaded": "/app.rpm" not in requests,
+        "still 0.14.1": current() == "0.14.1",
+        "still running": processes() == 1,
+    }
 for name, passed in checks.items():
     print("PASS" if passed else "FAIL", name)
 print("version:", current(), "processes:", processes(), "requests:", requests)
