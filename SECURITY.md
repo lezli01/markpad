@@ -24,6 +24,7 @@ The maintainer will try to acknowledge valid reports within 7 days, then coordin
 ## Security Principles
 
 - Markdown rendering must be sanitized before insertion into the DOM.
-- The app should stay local-first and avoid network access unless a feature explicitly requires it.
+- The app should stay local-first and avoid network access unless a feature explicitly requires it. The update check is the one request MarkPad makes on its own; it can be turned off and carries no user data.
+- Updates must be signed, and must never be downloaded or installed without the user's consent.
 - Secrets and credentials must not be committed to the repository.
 

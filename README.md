@@ -111,6 +111,7 @@ side-by-side work:
 - **Notices outside edits.** Change an open file in another program and MarkPad tells you when you come back to the window, offering **Reload from disk** or **Keep my version**; other open files that changed are marked in the recents list. A file merely touched, or saved with the same content, says nothing. Auto-save pauses until you answer, so it can never overwrite the other program's work behind your back, and a file deleted out from under you says so rather than offering a reload — your copy stays open, and saving writes the file again.
 - **Resumes where you left off.** Your recent-files list and the active document are restored on launch — including unsaved drafts and untitled documents, whose contents are saved locally so edits survive a restart. Files that have been moved or deleted are dropped when reopened.
 - **Persistent preferences.** Theme, view mode, auto-save, and the sidebar's width and collapsed state are remembered between launches, stored locally.
+- **In-app updates.** When a newer version is out, MarkPad offers it once you pause typing, downloads it while you keep writing, and restarts only when you say so — unsaved drafts included. Choose **Later** or **Skip this version** to put it off. If you installed the `.rpm`, MarkPad tells you about the update but opens the download page instead of installing it. Versions up to 0.14.1 can't do this yet, so download the next release by hand once from the [releases page](https://github.com/lezli01/markpad/releases/latest).
 - **Responsive layout.** Side-by-side on a normal window, stacks vertically at narrow widths.
 - **Safe preview.** Rendered HTML is sanitized with DOMPurify before display — diagram SVG included, since it is generated from the same untrusted document.
 
@@ -187,7 +188,14 @@ MarkPad is local-first. Files stay on your machine and the application does not
 send your content over the network. Preferences are stored in the local browser
 storage of the desktop runtime. Session state — your recent-files list, the active
 document, and any unsaved drafts — is stored locally in your platform's standard
-application-data directory; nothing is sent over the network.
+application-data directory, and is never sent anywhere.
+
+MarkPad makes one kind of network request of its own: shortly after launch and once a
+day while open, it asks GitHub whether a newer version exists. The request contains
+nothing about you or your documents, though GitHub sees your IP address as with any
+download. To turn it off, open the updates button in the toolbar and untick **Check
+for updates automatically**; **Check now** still works. Updates are downloaded and
+installed only when you choose to.
 
 ## Project Status
 

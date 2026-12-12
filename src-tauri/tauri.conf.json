@@ -23,6 +23,14 @@
       "csp": null
     }
   },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEJFQkM4MDc3MTNERTBCN0EKUldSNkM5NFRkNEM4dmcwYndaay9NaVpweTBFLzlRZndsRHBnUGhOUGJGc2c5M2tQdkZhWWZLRUQK",
+      "endpoints": [
+        "https://github.com/lezli01/markpad/releases/latest/download/latest.json"
+      ]
+    }
+  },
   "bundle": {
     "active": true,
     "targets": "all",

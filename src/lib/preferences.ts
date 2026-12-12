@@ -10,6 +10,8 @@ const VIEW_MODE_KEY = "markpad.viewMode";
 const AUTO_SAVE_KEY = "markpad.autoSave";
 const SIDEBAR_WIDTH_KEY = "markpad.sidebarWidth";
 const SIDEBAR_COLLAPSED_KEY = "markpad.sidebarCollapsed";
+const UPDATE_CHECK_KEY = "markpad.updateCheck";
+const SKIPPED_UPDATE_KEY = "markpad.skippedUpdate";
 
 // The recents sidebar can be dragged between these bounds; the default sits
 // comfortably for typical filenames without crowding the editor.
@@ -156,5 +158,39 @@ export function setSidebarCollapsed(collapsed: boolean): void {
     );
   } catch (err) {
     console.warn("Failed to persist sidebar collapsed preference:", err);
+  }
+}
+
+/** Whether MarkPad looks for new versions on its own. On unless turned off. */
+export function getUpdateCheck(): boolean {
+  try {
+    return window.localStorage.getItem(UPDATE_CHECK_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+export function setUpdateCheck(on: boolean): void {
+  try {
+    window.localStorage.setItem(UPDATE_CHECK_KEY, on ? "on" : "off");
+  } catch (err) {
+    console.warn("Failed to persist update check preference:", err);
+  }
+}
+
+/** The version the user chose to skip, if any. */
+export function getSkippedUpdate(): string | null {
+  try {
+    return window.localStorage.getItem(SKIPPED_UPDATE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setSkippedUpdate(version: string): void {
+  try {
+    window.localStorage.setItem(SKIPPED_UPDATE_KEY, version);
+  } catch (err) {
+    console.warn("Failed to persist skipped update preference:", err);
   }
 }

@@ -69,7 +69,42 @@ jobs:
         uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Signs updates for the in-app updater; unrelated to OS code signing.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           releaseId: ${{ steps.release.outputs.id }}
-          uploadUpdaterJson: false
-          args: ${{ matrix.args }}
+          uploadUpdaterJson: true
+          # The platform jobs often collide when replacing latest.json.
+          retryAttempts: 3
+          # Signing needs the private key, so it is enabled here rather than in
+          # tauri.conf.json, where it would break `tauri build` for contributors.
+          args: --config src-tauri/tauri.release.conf.json ${{ matrix.args }}
+
+  # Every platform job rewrites the same latest.json, so two finishing together
+  # can lose an entry. Re-running the job for a missing platform restores it.
+  verify-updater-json:
+    name: Check latest.json
+    needs: publish-tauri
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check that every installer can update
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern latest.json
+          jq -e --arg version "${GITHUB_REF_NAME#v}" '
+            . as $json
+            | [ "darwin-aarch64", "darwin-x86_64",
+                "windows-x86_64-nsis", "windows-x86_64-msi",
+                "linux-x86_64-appimage", "linux-x86_64-deb", "linux-x86_64-rpm" ]
+            | map(select(($json.platforms[.].signature // "") == ""
+                or ($json.platforms[.].url // "") == "")) as $missing
+            | if $json.version != $version then
+                error("latest.json is for \($json.version), expected \($version)")
+              elif $missing != [] then
+                error("latest.json lacks: \($missing | join(", "))")
+              else "latest.json covers every installer" end
+          ' latest.json
