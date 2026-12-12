@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { Theme, ViewMode } from "../lib/preferences";
 
 type ToolbarProps = {
@@ -24,6 +25,8 @@ type ToolbarProps = {
   onToggleAutoSave: (next: boolean) => void;
   onSetViewMode: (mode: ViewMode) => void;
   onToggleTheme: () => void;
+  /** The updates button and its popover. */
+  updates: ReactNode;
 };
 
 const toolbarShell =
@@ -250,6 +253,7 @@ export default function Toolbar({
   onToggleAutoSave,
   onSetViewMode,
   onToggleTheme,
+  updates,
 }: ToolbarProps) {
   const themeLabel =
     theme === "light" ? "Switch to dark theme" : "Switch to light theme";
@@ -373,6 +377,7 @@ export default function Toolbar({
       >
         {theme === "light" ? <MoonIcon /> : <SunIcon />}
       </button>
+      {updates}
     </div>
   );
 }

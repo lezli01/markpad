@@ -6,6 +6,8 @@ import {
   useState,
 } from "react";
 import { flushSync } from "react-dom";
+import { getVersion } from "@tauri-apps/api/app";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import type { EditorState, StateEffect } from "@codemirror/state";
 import Workspace from "./components/Workspace";
 import Toolbar from "./components/Toolbar";
@@ -16,6 +18,8 @@ import WorkspaceSearchPanel from "./components/WorkspaceSearchPanel";
 import OutlinePanel from "./components/OutlinePanel";
 import { markdownHeadings } from "./lib/markdown";
 import ConfirmDialog from "./components/ConfirmDialog";
+import UpdateDialog from "./components/UpdateDialog";
+import UpdatePopover from "./components/UpdatePopover";
 import type { EditorHandle } from "./components/Editor";
 import type { PreviewHandle } from "./components/Preview";
 import {
@@ -38,7 +42,15 @@ import {
   type ExternalChange,
 } from "./lib/externalChange";
 import { getPendingFiles, subscribeToOpenFiles } from "./lib/launchFiles";
-import { loadSession, saveSession, type SessionItem } from "./lib/session";
+import {
+  loadSession,
+  saveSession,
+  writeSession,
+  type SessionItem,
+  type SessionRecord,
+} from "./lib/session";
+import { releaseUrl } from "./lib/updates";
+import { useUpdates } from "./lib/useUpdates";
 import {
   asDocumentLanguage,
   defaultExtension,
@@ -145,6 +157,32 @@ function sortItems(items: RecentItem[]): RecentItem[] {
     if (am !== bm) return bm - am;
     return b.lastActive - a.lastActive;
   });
+}
+
+// What to persist: clean files as a path, everything with unsaved work in full.
+function buildSessionRecord(
+  items: RecentItem[],
+  activeId: ItemId | null,
+): SessionRecord {
+  const displayed = sortItems(items);
+  const sessionItems = displayed.map((t): SessionItem => {
+    const keepText = isModified(t);
+    return {
+      kind: t.kind,
+      path: t.kind === "untitled" ? null : t.path,
+      name: t.name,
+      dirty: hasUnsavedWork(t),
+      text: keepText ? t.text : null,
+      saved_text: keepText ? t.savedText : null,
+      language: t.languageOverride,
+    };
+  });
+  const index = displayed.findIndex((t) => t.id === activeId);
+  return {
+    version: 2,
+    items: sessionItems,
+    active_index: index >= 0 ? index : null,
+  };
 }
 
 function basename(path: string): string {
@@ -267,6 +305,27 @@ function App() {
   useEffect(() => {
     sidebarWidthRef.current = sidebarWidth;
   }, [sidebarWidth]);
+
+  const [appVersion, setAppVersion] = useState<string | null>(null);
+  useEffect(() => {
+    getVersion().then(setAppVersion, () => {});
+  }, []);
+
+  const updates = useUpdates(async () => {
+    // Exiting in the middle of a save could leave a half-written file.
+    if (Object.values(savingById).some(Boolean)) {
+      throw new Error("A file is still being saved. Try again in a moment.");
+    }
+    await writeSession(
+      buildSessionRecord(itemsRef.current, activeIdRef.current),
+    );
+  });
+
+  function openReleasePage(version: string | null) {
+    openUrl(releaseUrl(version)).catch(() => {
+      setError("Couldn't open the release page in your browser.");
+    });
+  }
 
   const activeItem = items.find((t) => t.id === activeId) ?? null;
   const activeText = activeItem?.text ?? "";
@@ -676,51 +735,7 @@ function App() {
   // --- Persist the recents list (+ drafts) on any change. ---
   useEffect(() => {
     const handle = setTimeout(() => {
-      const displayed = sortItems(itemsRef.current);
-      const sessionItems: SessionItem[] = displayed.map((t) => {
-        if (t.kind === "untitled") {
-          return {
-            kind: "untitled",
-            path: null,
-            name: t.name,
-            dirty: t.text !== t.savedText,
-            text: t.text,
-            saved_text: t.savedText,
-            language: t.languageOverride,
-          };
-        }
-        if (isModified(t)) {
-          return {
-            kind: "file",
-            path: t.path,
-            name: t.name,
-            dirty: true,
-            text: t.text,
-            saved_text: t.savedText,
-            language: t.languageOverride,
-          };
-        }
-        return {
-          kind: "file",
-          path: t.path,
-          name: t.name,
-          dirty: false,
-          text: null,
-          saved_text: null,
-          language: t.languageOverride,
-        };
-      });
-      let activeIndex: number | null = null;
-      const aId = activeIdRef.current;
-      if (aId !== null) {
-        const i = displayed.findIndex((t) => t.id === aId);
-        activeIndex = i >= 0 ? i : null;
-      }
-      void saveSession({
-        version: 2,
-        items: sessionItems,
-        active_index: activeIndex,
-      });
+      void saveSession(buildSessionRecord(itemsRef.current, activeIdRef.current));
     }, SESSION_DEBOUNCE_MS);
     return () => clearTimeout(handle);
   }, [items, activeId]);
@@ -1512,6 +1527,20 @@ function App() {
           onToggleAutoSave={handleToggleAutoSave}
           onSetViewMode={handleSetViewMode}
           onToggleTheme={handleToggleTheme}
+          updates={
+            <UpdatePopover
+              currentVersion={appVersion}
+              state={updates.state}
+              autoCheck={updates.autoCheck}
+              onSetAutoCheck={updates.setAutoCheck}
+              onCheckNow={updates.checkNow}
+              onDownload={updates.download}
+              onCancelDownload={updates.cancelDownload}
+              onInstall={updates.install}
+              onRetry={updates.retry}
+              onOpenRelease={openReleasePage}
+            />
+          }
         />
         {error !== null && (
           <ErrorBanner message={error} onDismiss={() => setError(null)} />
@@ -1566,6 +1595,13 @@ function App() {
         }}
         onDiscard={handleConfirmDiscard}
         onCancel={handleConfirmCancel}
+      />
+      <UpdateDialog
+        version={updates.offeredVersion}
+        onUpdate={updates.download}
+        onLater={updates.later}
+        onSkip={updates.skip}
+        onWhatsNew={() => openReleasePage(updates.offeredVersion)}
       />
     </div>
   );
