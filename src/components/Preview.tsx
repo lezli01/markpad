@@ -23,7 +23,9 @@ import {
   type DiagramSlot,
 } from "../lib/diagramMount";
 import { peekDiagram, renderDiagram } from "../lib/diagramRenderer";
+import { EMPTY_SEARCH_STATUS, type SearchStatus } from "../lib/documentSearch";
 import type { Theme } from "../lib/preferences";
+import { findPreviewMatches, paintPreviewMatches } from "../lib/previewSearch";
 import {
   lineToOffset,
   normalizeAnchors,
@@ -37,6 +39,17 @@ export type PreviewHandle = {
   /** Source line shown at the top of the viewport, or null before mount. */
   getSyncLine(): number | null;
   scrollToSyncLine(line: number): void;
+  /** Select the first match at or after `fromLine`, or near the current match
+      or scroll position when no line is given. */
+  search(query: string, fromLine?: number): SearchStatus;
+  findNext(): SearchStatus;
+  findPrevious(): SearchStatus;
+  /** Source line of the selected match, or of the top of the viewport. */
+  getSearchLine(): number | null;
+  getSelectedText(): string;
+  focus(): void;
+  /** Centre a source line and briefly tint the block it belongs to. */
+  revealLine(line: number): void;
 };
 
 type PreviewProps = {
@@ -48,6 +61,11 @@ type PreviewProps = {
   documentPath: string | null;
   /** Open another markpad document a link in the preview points to. */
   onOpenDocument: (path: string) => void;
+  /** Text to highlight; empty while search is closed. */
+  searchQuery: string;
+  /** Reports matches recounted after the content changed. Present only while
+      the preview owns the search; without it, matches are just highlighted. */
+  onSearchResultChange?: (status: SearchStatus) => void;
   /** Fired on every scroll of the preview, user-driven or programmatic. */
   onScroll?: () => void;
 };
@@ -81,8 +99,50 @@ async function copyCode(button: HTMLElement): Promise<void> {
   );
 }
 
+const REVEAL_FLASH_MS = 1500;
+
+/** The text selected inside `container`, as a range, if there is any. */
+function selectionIn(container: HTMLElement): Range | null {
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
+    return null;
+  }
+  const range = selection.getRangeAt(0);
+  return container.contains(range.commonAncestorContainer) ? range : null;
+}
+
+/** Scroll `range` to the middle of the pane, and into view sideways too when it
+    sits in a wide code block. */
+function scrollToRange(container: HTMLElement, range: Range): void {
+  let el = range.startContainer.parentElement;
+  for (; el && el !== container; el = el.parentElement) {
+    if (el instanceof HTMLDetailsElement) el.open = true;
+  }
+  el = range.startContainer.parentElement;
+  for (; el && el !== container; el = el.parentElement) {
+    if (el.scrollWidth <= el.clientWidth) continue;
+    const box = el.getBoundingClientRect();
+    const target = range.getBoundingClientRect();
+    if (target.left < box.left || target.right > box.right) {
+      el.scrollLeft += target.left - box.left - el.clientWidth / 2;
+    }
+  }
+  const box = container.getBoundingClientRect();
+  const target = range.getBoundingClientRect();
+  container.scrollTop +=
+    target.top + target.height / 2 - box.top - container.clientHeight / 2;
+}
+
 const Preview = forwardRef<PreviewHandle, PreviewProps>(function Preview(
-  { markdown, theme, documentPath, onOpenDocument, onScroll },
+  {
+    markdown,
+    theme,
+    documentPath,
+    onOpenDocument,
+    searchQuery,
+    onSearchResultChange,
+    onScroll,
+  },
   ref,
 ) {
   const html = useMemo(() => renderMarkdown(markdown), [markdown]);
@@ -153,6 +213,56 @@ const Preview = forwardRef<PreviewHandle, PreviewProps>(function Preview(
     if (divRef.current) mountCopyButtons(divRef.current);
   }, [html]);
 
+  const matchesRef = useRef<Range[]>([]);
+  // Index of the selected match; -1 for none, as always in split view.
+  const currentMatchRef = useRef(-1);
+
+  const searchStatus = useCallback(
+    (): SearchStatus => ({
+      current: currentMatchRef.current + 1,
+      total: matchesRef.current.length,
+    }),
+    [],
+  );
+
+  const collectMatches = useCallback(
+    (query: string) => {
+      const container = divRef.current;
+      // An empty document shows a placeholder, which is not its text.
+      matchesRef.current =
+        container && markdown !== "" ? findPreviewMatches(container, query) : [];
+    },
+    [markdown],
+  );
+
+  const selectMatch = useCallback(
+    (index: number): SearchStatus => {
+      const range = matchesRef.current[index];
+      if (!range || !divRef.current) return EMPTY_SEARCH_STATUS;
+      currentMatchRef.current = index;
+      paintPreviewMatches(matchesRef.current, index);
+      scrollToRange(divRef.current, range);
+      return searchStatus();
+    },
+    [searchStatus],
+  );
+
+  // Ranges die with the text they point into, so find the matches again
+  // whenever that changes, keeping the user's place in the list.
+  const refreshMatches = useCallback(() => {
+    collectMatches(searchQuery);
+    currentMatchRef.current = onSearchResultChange
+      ? Math.min(currentMatchRef.current, matchesRef.current.length - 1)
+      : -1;
+    paintPreviewMatches(matchesRef.current, currentMatchRef.current);
+    if (searchQuery !== "") onSearchResultChange?.(searchStatus());
+  }, [collectMatches, searchQuery, onSearchResultChange, searchStatus]);
+
+  const refreshMatchesRef = useRef(refreshMatches);
+  useLayoutEffect(() => {
+    refreshMatchesRef.current = refreshMatches;
+  }, [refreshMatches]);
+
   // Draw every diagram in the pane that has already been rendered, and report
   // back the ones that still need an engine. Reading the DOM afresh each time is
   // what makes this safe to call after an await: React rebuilds this pane's
@@ -197,12 +307,21 @@ const Preview = forwardRef<PreviewHandle, PreviewProps>(function Preview(
           // holds. Anything the user has since edited away is simply not there
           // to draw, and its own pass will pick it up.
           const live = divRef.current;
-          if (live) drawRenderedDiagrams(live, theme);
+          if (!live) return;
+          drawRenderedDiagrams(live, theme);
+          // A diagram that failed now shows its source, which is searchable.
+          refreshMatchesRef.current();
         });
       }
     }, NEW_DIAGRAM_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [html, theme, drawRenderedDiagrams]);
+
+  // After the diagrams above, whose state decides whether their source counts.
+  useLayoutEffect(() => {
+    refreshMatches();
+  }, [html, refreshMatches]);
+  useLayoutEffect(() => () => paintPreviewMatches([], -1), []);
 
   const lineCount = useMemo(() => markdown.split("\n").length, [markdown]);
 
@@ -270,8 +389,103 @@ const Preview = forwardRef<PreviewHandle, PreviewProps>(function Preview(
         if (!container) return;
         container.scrollTop = lineToOffset(readAnchors(), line);
       },
+      search: (query, fromLine) => {
+        const container = divRef.current;
+        if (!container) return EMPTY_SEARCH_STATUS;
+        const paneTop = container.getBoundingClientRect().top;
+        const paneBottom = paneTop + container.clientHeight;
+
+        // Where to look from, as a viewport y and, for text on a shared line,
+        // the exact spot in the document.
+        let top = paneTop;
+        let anchor: Range | null = null;
+        if (fromLine !== undefined) {
+          top += lineToOffset(readAnchors(), fromLine) - container.scrollTop;
+        } else {
+          const previous = matchesRef.current[currentMatchRef.current];
+          anchor = selectionIn(container) ?? previous ?? null;
+          if (anchor) {
+            const { top: y, bottom } = anchor.getBoundingClientRect();
+            // Scrolled away from since: carry on from what is on screen.
+            if (bottom <= paneTop || y >= paneBottom) anchor = null;
+          }
+        }
+
+        collectMatches(query);
+        const matches = matchesRef.current;
+        if (matches.length === 0) {
+          currentMatchRef.current = -1;
+          paintPreviewMatches(matches, -1);
+          return searchStatus();
+        }
+        const index = matches.findIndex((range) => {
+          if (anchor) {
+            return range.compareBoundaryPoints(Range.START_TO_START, anchor) >= 0;
+          }
+          const box = range.getBoundingClientRect();
+          return box.height > 0 && box.bottom > top;
+        });
+        return selectMatch(Math.max(index, 0));
+      },
+      findNext: () => {
+        const total = matchesRef.current.length;
+        return selectMatch((currentMatchRef.current + 1) % total);
+      },
+      findPrevious: () => {
+        const total = matchesRef.current.length;
+        const current = currentMatchRef.current;
+        return selectMatch(current > 0 ? current - 1 : total - 1);
+      },
+      getSearchLine: () => {
+        const container = divRef.current;
+        if (!container) return null;
+        // The match's own block, rather than a line interpolated from its
+        // offset, which could land past the match in a long paragraph.
+        const match = matchesRef.current[currentMatchRef.current];
+        const block = match?.startContainer.parentElement?.closest<HTMLElement>(
+          "[data-source-line]",
+        );
+        return block
+          ? Number(block.dataset.sourceLine)
+          : offsetToLine(readAnchors(), container.scrollTop);
+      },
+      getSelectedText: () => {
+        const range = divRef.current && selectionIn(divRef.current);
+        return range ? range.toString().trim() : "";
+      },
+      focus: () => divRef.current?.focus({ preventScroll: true }),
+      revealLine: (line) => {
+        const container = divRef.current;
+        if (!container) return;
+        container.scrollTop =
+          lineToOffset(readAnchors(), line) - container.clientHeight / 2;
+
+        // The innermost block starting closest above the line.
+        let block: HTMLElement | null = null;
+        let blockLine = 0;
+        for (const el of container.querySelectorAll<HTMLElement>(
+          "[data-source-line]",
+        )) {
+          const start = Number(el.dataset.sourceLine);
+          if (start <= line && start >= blockLine) {
+            block = el;
+            blockLine = start;
+          }
+        }
+        // A fence carries its line on the <code>, but the <pre> is the block.
+        block = block?.closest("pre") ?? block;
+        block?.animate(
+          {
+            backgroundColor: [
+              "var(--selection)",
+              getComputedStyle(block).backgroundColor,
+            ],
+          },
+          { duration: REVEAL_FLASH_MS, easing: "ease-in" },
+        );
+      },
     }),
-    [readAnchors],
+    [readAnchors, collectMatches, selectMatch, searchStatus],
   );
 
   if (markdown === "") {
@@ -289,11 +503,13 @@ const Preview = forwardRef<PreviewHandle, PreviewProps>(function Preview(
   return (
     <div
       ref={divRef}
+      // Focusable from code only: closing search puts the keyboard back here.
+      tabIndex={-1}
       onClick={handleClick}
       onAuxClick={handleClick}
       onSubmit={handleSubmit}
       onScroll={onScroll}
-      className="markpad-preview h-full overflow-auto p-4"
+      className="markpad-preview h-full overflow-auto p-4 outline-none"
       dangerouslySetInnerHTML={{ __html: html }}
     />
   );

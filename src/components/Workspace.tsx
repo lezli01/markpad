@@ -249,9 +249,9 @@ export default function Workspace({
               onChange={onTextChange}
               onActiveFormatsChange={setActiveFormats}
               onDataActionResult={onDataActionResult}
-              searchQuery={searchOpen ? searchQuery : ""}
+              searchQuery={searchOpen && !editorHidden ? searchQuery : ""}
               onSearchResultChange={
-                searchOpen ? onSearchResultChange : undefined
+                searchOpen && !editorHidden ? onSearchResultChange : undefined
               }
               onScroll={handleEditorScroll}
             />
@@ -269,6 +269,10 @@ export default function Workspace({
                 theme={theme}
                 documentPath={documentPath}
                 onOpenDocument={onOpenDocument}
+                searchQuery={searchOpen ? searchQuery : ""}
+                onSearchResultChange={
+                  searchOpen && editorHidden ? onSearchResultChange : undefined
+                }
                 onScroll={handlePreviewScroll}
               />
             </div>

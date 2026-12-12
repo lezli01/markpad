@@ -254,6 +254,16 @@ body {
   }
 }
 
+/* Search matches (see lib/previewSearch.ts). */
+::highlight(markpad-search) {
+  background-color: var(--selection);
+}
+
+::highlight(markpad-search-current) {
+  background-color: var(--accent);
+  color: var(--accent-fg);
+}
+
 .markpad-preview blockquote {
   margin: 0.75rem 0;
   padding: 0.25rem 0 0.25rem 0.75rem;

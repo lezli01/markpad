@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import type { EditorState, StateEffect } from "@codemirror/state";
 import Workspace from "./components/Workspace";
 import Toolbar from "./components/Toolbar";
@@ -274,6 +275,8 @@ function App() {
     : "markdown";
   const activeSaving =
     activeItem !== null && (savingById[activeItem.id] ?? false);
+  // JSON and YAML have no preview, whatever view mode is saved.
+  const previewOnly = viewMode === "preview" && !isDataLanguage(activeLanguage);
   const saveEnabled = activeItem !== null && !activeSaving;
   const searchOpen = activeId !== null && searchItemId === activeId;
   const workspaceSearchOpen =
@@ -525,13 +528,20 @@ function App() {
       return;
     }
     const frame = requestAnimationFrame(() => {
-      editorRef.current?.revealLine(location.lineNumber);
+      const pane = previewOnly ? previewRef.current : editorRef.current;
+      pane?.revealLine(location.lineNumber);
       setPendingLocation((current) =>
         current === location ? null : current,
       );
     });
     return () => cancelAnimationFrame(frame);
-  }, [activeItem?.id, activeItem?.loaded, activeText, pendingLocation]);
+  }, [
+    activeItem?.id,
+    activeItem?.loaded,
+    activeText,
+    pendingLocation,
+    previewOnly,
+  ]);
 
   // Prune per-item bookkeeping for items no longer in the list.
   useEffect(() => {
@@ -1066,49 +1076,64 @@ function App() {
     setPendingRemove(null);
   }
 
+  // The pane that owns the search: the preview when it is alone, otherwise the
+  // editor.
+  function searchPane(): EditorHandle | PreviewHandle | null {
+    return previewOnly ? previewRef.current : editorRef.current;
+  }
+
   function handleSetViewMode(mode: ViewMode) {
-    setViewMode(mode);
+    const toPreview = mode === "preview";
+    const movesSearch =
+      searchOpen &&
+      !isDataLanguage(activeLanguage) &&
+      toPreview !== previewOnly;
+    if (!movesSearch) {
+      setViewMode(mode);
+      persistViewMode(mode);
+      return;
+    }
+    // The search changes panes: pick it up again near the same source line. The
+    // new pane has to be on screen first, hence the synchronous render.
+    const line = searchPane()?.getSearchLine() ?? undefined;
+    flushSync(() => setViewMode(mode));
     persistViewMode(mode);
+    const pane = toPreview ? previewRef.current : editorRef.current;
+    setSearchStatus(pane?.search(searchQuery, line) ?? EMPTY_SEARCH_STATUS);
   }
 
   function handleOpenSearch() {
     if (activeItem === null) return;
-    if (!isDataLanguage(activeLanguage) && viewMode === "preview") {
-      handleSetViewMode("editor");
-    }
-    const selected = searchOpen
-      ? ""
-      : (editorRef.current?.getSelectedText() ?? "");
+    const pane = searchPane();
+    const selected = searchOpen ? "" : (pane?.getSelectedText() ?? "");
     const nextQuery =
       selected.length <= 200 && !selected.includes("\n")
         ? selected || searchQuery
         : searchQuery;
     setSearchQuery(nextQuery);
-    setSearchStatus(
-      editorRef.current?.search(nextQuery) ?? EMPTY_SEARCH_STATUS,
-    );
+    setSearchStatus(pane?.search(nextQuery) ?? EMPTY_SEARCH_STATUS);
     setSearchItemId(activeItem.id);
     setSearchFocusRequest((request) => request + 1);
   }
 
   function handleSearchQueryChange(next: string) {
     setSearchQuery(next);
-    setSearchStatus(editorRef.current?.search(next) ?? EMPTY_SEARCH_STATUS);
+    setSearchStatus(searchPane()?.search(next) ?? EMPTY_SEARCH_STATUS);
   }
 
   function handleFindNext() {
-    setSearchStatus(editorRef.current?.findNext() ?? EMPTY_SEARCH_STATUS);
+    setSearchStatus(searchPane()?.findNext() ?? EMPTY_SEARCH_STATUS);
   }
 
   function handleFindPrevious() {
-    setSearchStatus(editorRef.current?.findPrevious() ?? EMPTY_SEARCH_STATUS);
+    setSearchStatus(searchPane()?.findPrevious() ?? EMPTY_SEARCH_STATUS);
   }
 
   function handleCloseSearch() {
     editorRef.current?.clearSearch();
     setSearchItemId(null);
     setSearchStatus(EMPTY_SEARCH_STATUS);
-    editorRef.current?.focus();
+    searchPane()?.focus();
   }
 
   function handleOpenWorkspaceSearch() {
@@ -1248,9 +1273,6 @@ function App() {
     file: WorkspaceSearchFile,
     lineNumber: number,
   ) {
-    if (viewMode !== "editor") {
-      handleSetViewMode("editor");
-    }
     let openedId = file.itemId ?? null;
     if (openedId !== null) {
       await activateItem(openedId);
