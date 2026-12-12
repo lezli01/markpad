@@ -1,0 +1,111 @@
+# TEMPORARY (issue #198): real old-to-new updates per installer format, with a
+# throwaway key and a separate app name. Remove before merging.
+name: Update test
+
+on:
+  push:
+    branches: [feat/auto-update]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-test
+  cancel-in-progress: true
+
+jobs:
+  signing-key:
+    name: Release key matches the app
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: lts/*
+          cache: npm
+      - run: npm ci
+      - run: sudo apt-get update && sudo apt-get install -y minisign
+      - name: Sign a dummy file
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: echo dummy > dummy.txt && npx tauri signer sign dummy.txt > /dev/null
+      - name: Verify it with the committed public key
+        run: |
+          jq -r .plugins.updater.pubkey src-tauri/tauri.conf.json | base64 -d > key.pub
+          base64 -d dummy.txt.sig > dummy.minisig
+          minisign -V -p key.pub -m dummy.txt -x dummy.minisig
+
+  linux:
+    name: deb and AppImage
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libfuse2 xvfb dbus-x11
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: lts/*
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16 # v2.9.1
+        with:
+          workspaces: './src-tauri -> target'
+      - run: npm ci
+      - run: python3 .github/update-test/build.py deb,rpm,appimage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: update-test
+          retention-days: 3
+      - name: Update the deb install
+        run: xvfb-run -a dbus-run-session -- python3 .github/update-test/run.py deb
+      - name: Update the AppImage
+        if: ${{ !cancelled() }}
+        run: xvfb-run -a dbus-run-session -- python3 .github/update-test/run.py appimage
+
+  rpm:
+    name: rpm on Fedora
+    needs: linux
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    container: fedora:latest
+    steps:
+      - run: dnf install -y git python3 sudo procps-ng webkit2gtk4.1 gtk3 libappindicator-gtk3 xorg-x11-server-Xvfb xorg-x11-xauth dbus-daemon
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux
+          path: update-test
+      - name: Update the rpm install
+        run: |
+          useradd -m tester
+          echo 'tester ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/tester
+          cp -r update-test .github /home/tester/ && chown -R tester /home/tester
+          cd /home/tester && sudo -u tester -H xvfb-run -a dbus-run-session -- python3 .github/update-test/run.py rpm
+
+  windows:
+    name: NSIS and msi
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: lts/*
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16 # v2.9.1
+        with:
+          workspaces: './src-tauri -> target'
+      - run: npm ci
+      - run: python .github/update-test/build.py nsis,msi
+      - name: Update the NSIS install
+        run: python .github/update-test/run.py nsis
+      - name: Uninstall NSIS
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: Start-Process "$env:LOCALAPPDATA\MarkPad Update Test\uninstall.exe" "/S" -Wait -ErrorAction Continue
+      - name: Update the msi install
+        if: ${{ !cancelled() }}
+        run: python .github/update-test/run.py msi
