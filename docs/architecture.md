@@ -20,6 +20,17 @@ application-data directory. User preferences (theme, view mode, auto-save,
 sidebar width/collapsed state) live in `localStorage` behind the single
 chokepoint `src/lib/preferences.ts`.
 
+## Updates
+
+`tauri-plugin-updater` reads a signed `latest.json` from GitHub Releases and does
+the platform-specific installing. `src/lib/updates.ts` holds the policy as a plain
+state machine — when to check, what was skipped, and that drafts are stored before
+anything is installed — and `src/lib/useUpdates.ts` connects it to the plugin and
+to React. Restarting goes through the `restart_app` command, because only a
+regular exit releases the single-instance lock. Bundles are signed in the release
+workflow alone (`src-tauri/tauri.release.conf.json`), so a local `tauri build`
+needs no key.
+
 ## Outside Edits
 
 Buffers live in memory, so a file rewritten by another program has to be noticed
