@@ -83,6 +83,11 @@ describe("format", () => {
     ).toBe('<!DOCTYPE a [\n<!ENTITY e "]>">\n<!-- it\'s -->\n]>\n<a><b x=">"/>&e;</a>');
   });
 
+  it("takes a doctype with many pieces in its stride", () => {
+    const doctype = `<!DOCTYPE a [${"<!--x--><?p ]>'?>".repeat(5000)}]>`;
+    expect(format(`${doctype}<a/>`)).toBe(`${doctype}\n<a/>`);
+  });
+
   it("handles a byte order mark and Windows line endings", () => {
     expect(format("﻿<a>\r\n<b/>\r\n</a>\r\n")).toBe(
       "﻿<a>\n  <b/>\n</a>\n",

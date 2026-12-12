@@ -134,11 +134,28 @@ export function xmlDiagnostics(text: string): Diagnostic[] {
 
 // --- Rewriting ---
 
-// One piece of markup at a time, for text already known to be well formed. The
-// doctype may hold a bracketed subset with `>` in it; a tag may hold `>` inside
-// a quoted value.
+// One piece of markup at a time, for text already known to be well formed. A tag
+// may hold `>` inside a quoted value. A doctype is only recognized by its start
+// here; doctypeEnd finds where it stops.
 const MARKUP =
-  /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<!DOCTYPE(?:[^["'>]|"[^"]*"|'[^']*')*(?:\[(?:<!--[\s\S]*?-->|<\?[\s\S]*?\?>|"[^"]*"|'[^']*'|[^\]"'])*\]\s*)?>|<[^"'>]*(?:(?:"[^"]*"|'[^']*')[^"'>]*)*>/g;
+  /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<!DOCTYPE|<[^"'>]*(?:(?:"[^"]*"|'[^']*')[^"'>]*)*>/g;
+
+/**
+ * Where the doctype starting at `from` ends. It may hold a bracketed subset of
+ * further declarations, so this steps over it piece by piece; one pattern for
+ * the whole thing would be open to exponential backtracking.
+ */
+function doctypeEnd(source: string, from: number): number {
+  const piece = /<!--[\s\S]*?-->|<\?[\s\S]*?\?>|"[^"]*"|'[^']*'|[[\]>]/g;
+  piece.lastIndex = from;
+  let inSubset = false;
+  for (let match = piece.exec(source); match; match = piece.exec(source)) {
+    if (match[0] === "[") inSubset = true;
+    else if (match[0] === "]") inSubset = false;
+    else if (match[0] === ">" && !inSubset) return piece.lastIndex;
+  }
+  return source.length;
+}
 
 type XmlNode = {
   kind: "element" | "text" | "comment" | "other";
@@ -162,10 +179,12 @@ function parseNodes(source: string): XmlNode[] {
   }
 
   let at = 0;
-  for (const match of source.matchAll(MARKUP)) {
+  const markup = new RegExp(MARKUP);
+  for (let match = markup.exec(source); match; match = markup.exec(source)) {
     const from = match.index;
-    const raw = match[0];
-    const to = from + raw.length;
+    if (match[0] === "<!DOCTYPE") markup.lastIndex = doctypeEnd(source, from);
+    const to = markup.lastIndex;
+    const raw = source.slice(from, to);
     if (from > at) add("text", at, from);
     at = to;
     if (raw.startsWith("<!--")) add("comment", from, to);
