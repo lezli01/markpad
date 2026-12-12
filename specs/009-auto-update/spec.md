@@ -112,6 +112,7 @@ automatic-check switch.
   relying on the debounced save, and MUST stop if the write fails. Today
   `saveSession` logs and swallows errors, so this path needs one that reports them.
 - **FR-006**: Cancelling a download MUST guarantee that the update is not installed.
+  The updater can't abort a transfer, so the rest may still download and is discarded.
 - **FR-007**: The automatic-check switch and the skipped version MUST be stored
   through `src/lib/preferences.ts`.
 - **FR-008**: Development builds MUST NOT check automatically.
@@ -135,7 +136,8 @@ automatic-check switch.
 
 - `tauri-plugin-updater`: checks, verifies signatures, and installs per platform.
   Writing this ourselves would mean owning security-sensitive code.
-- `tauri-plugin-process`: relaunches the app after installation.
+- No plugin is needed to relaunch; Tauri's own restart request does it (see
+  [plan.md](plan.md)).
 
 ### Documentation
 
