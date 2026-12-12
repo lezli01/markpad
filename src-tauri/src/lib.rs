@@ -9,6 +9,14 @@ fn greet(name: &str) -> String {
     format!("Hello, {}! You've been greeted from Rust!", name)
 }
 
+/// Relaunches after an update. `request_restart` always goes through
+/// `RunEvent::Exit`, which is where the single-instance lock is released;
+/// `restart` can skip it, and the new process would then defer to this one.
+#[tauri::command]
+fn restart_app(app: tauri::AppHandle) {
+    app.request_restart();
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -19,6 +27,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(launch_files::LaunchFilesState::default())
         .setup(|app| {
             navigation::create_main_window(app)?;
@@ -27,6 +36,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             greet,
+            restart_app,
             launch_files::get_pending_files,
             launch_files::read_text_file_by_path,
             launch_files::write_text_file_by_path,
