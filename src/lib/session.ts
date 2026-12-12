@@ -51,9 +51,21 @@ export async function loadSession(): Promise<SessionRecord> {
   }
 }
 
+let lastWrite: Promise<void> = Promise.resolve();
+
+/**
+ * Writes the session and rejects if that fails. Writes run one at a time: they
+ * share a temp file on the Rust side, and the newest record has to land last.
+ */
+export function writeSession(record: SessionRecord): Promise<void> {
+  const write = lastWrite.then(() => invoke<void>("save_session", { record }));
+  lastWrite = write.catch(() => {});
+  return write;
+}
+
 export async function saveSession(record: SessionRecord): Promise<void> {
   try {
-    await invoke<void>("save_session", { record });
+    await writeSession(record);
   } catch (err) {
     console.warn("save_session failed; session not persisted this round:", err);
   }
