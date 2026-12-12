@@ -4,6 +4,8 @@ import type { UpdateState } from "../lib/updates";
 type UpdatePopoverProps = {
   currentVersion: string | null;
   state: UpdateState;
+  /** False when the update has to be downloaded by hand. */
+  canInstall: boolean;
   autoCheck: boolean;
   onSetAutoCheck: (on: boolean) => void;
   onCheckNow: () => void;
@@ -80,6 +82,7 @@ function statusText(state: UpdateState, percent: number | null): string {
 export default function UpdatePopover({
   currentVersion,
   state,
+  canInstall,
   autoCheck,
   onSetAutoCheck,
   onCheckNow,
@@ -211,9 +214,11 @@ export default function UpdatePopover({
                 <button
                   type="button"
                   className={buttonPrimary}
-                  onClick={onDownload}
+                  onClick={
+                    canInstall ? onDownload : () => onOpenRelease(state.version)
+                  }
                 >
-                  Update
+                  {canInstall ? "Update" : "Open download page"}
                 </button>
                 <button type="button" className={buttonBase} onClick={onCheckNow}>
                   Check now

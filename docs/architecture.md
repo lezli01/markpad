@@ -29,7 +29,8 @@ anything is installed — and `src/lib/useUpdates.ts` connects it to the plugin 
 to React. Restarting goes through the `restart_app` command, because only a
 regular exit releases the single-instance lock. Bundles are signed in the release
 workflow alone (`src-tauri/tauri.release.conf.json`), so a local `tauri build`
-needs no key.
+needs no key. rpm installs are only notified: the updater runs `rpm -U`, which
+refuses unsigned packages on current Fedora.
 
 ## Outside Edits
 

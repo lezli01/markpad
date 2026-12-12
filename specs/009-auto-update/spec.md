@@ -116,9 +116,12 @@ automatic-check switch.
 - **FR-007**: The automatic-check switch and the skipped version MUST be stored
   through `src/lib/preferences.ts`.
 - **FR-008**: Development builds MUST NOT check automatically.
-- **FR-009**: In-app update MUST work for dmg, NSIS, msi, AppImage, deb, and rpm
-  installs, each updating with its own format. deb and rpm may ask for an
-  administrator password.
+- **FR-009**: In-app update MUST work for dmg, NSIS, msi, AppImage, and deb
+  installs, each updating with its own format. deb may ask for an administrator
+  password. rpm installs MUST get the same notice, with a button that opens the
+  release page instead: the updater runs `rpm -U`, which refuses unsigned packages
+  on current Fedora (rpm 6), and signing would still require each user to import
+  a key.
 - **FR-010**: The dialog, icon, and popover MUST be keyboard accessible, have
   accessible names, and be correct in light and dark themes.
 

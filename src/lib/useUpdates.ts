@@ -2,6 +2,7 @@
 // This is the only module that imports @tauri-apps/plugin-updater.
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { BundleType, getBundleType } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { check } from "@tauri-apps/plugin-updater";
 import {
@@ -46,6 +47,8 @@ export type Updates = {
   state: UpdateState;
   /** The version to show in the offer dialog, or null while it stays closed. */
   offeredVersion: string | null;
+  /** False when this copy has to be updated by hand from the release page. */
+  canInstall: boolean;
   autoCheck: boolean;
   setAutoCheck: (on: boolean) => void;
   checkNow: () => void;
@@ -105,6 +108,16 @@ export function useUpdates(flushSession: () => Promise<void>): Updates {
     return () => clearInterval(poll);
   }, [offer, state]);
 
+  // The updater installs rpm packages with `rpm -U`, which refuses MarkPad's
+  // unsigned ones on current Fedora.
+  const [canInstall, setCanInstall] = useState(true);
+  useEffect(() => {
+    getBundleType().then(
+      (type) => setCanInstall(type !== BundleType.Rpm),
+      () => {},
+    );
+  }, []);
+
   const [autoCheck, setAutoCheckState] = useState(getUpdateCheck);
 
   const showOffer =
@@ -114,6 +127,7 @@ export function useUpdates(flushSession: () => Promise<void>): Updates {
     state,
     offeredVersion:
       showOffer && state.phase === "available" ? state.version : null,
+    canInstall,
     autoCheck,
     setAutoCheck: (on) => {
       setUpdateCheck(on);

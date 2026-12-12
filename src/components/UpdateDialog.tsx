@@ -3,6 +3,8 @@ import { useEffect, useRef } from "react";
 type UpdateDialogProps = {
   /** The offered version; the dialog is open while this is set. */
   version: string | null;
+  /** False when the update has to be downloaded by hand. */
+  canInstall: boolean;
   onUpdate: () => void;
   onLater: () => void;
   onSkip: () => void;
@@ -23,6 +25,7 @@ const linkButton =
 
 export default function UpdateDialog({
   version,
+  canInstall,
   onUpdate,
   onLater,
   onSkip,
@@ -58,8 +61,9 @@ export default function UpdateDialog({
         MarkPad {version} is available
       </h2>
       <p id="update-dialog-message" className="text-sm mb-2">
-        You can keep writing while it downloads. MarkPad restarts only when you
-        choose to.
+        {canInstall
+          ? "You can keep writing while it downloads. MarkPad restarts only when you choose to."
+          : "This copy was installed from an rpm package, so download the new one and install it yourself."}
       </p>
       <button type="button" onClick={onWhatsNew} className={`${linkButton} mb-4`}>
         What's new
@@ -77,7 +81,7 @@ export default function UpdateDialog({
           Later
         </button>
         <button type="button" onClick={onUpdate} className={buttonPrimary}>
-          Update
+          {canInstall ? "Update" : "Open download page"}
         </button>
       </div>
     </dialog>

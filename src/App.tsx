@@ -1531,6 +1531,7 @@ function App() {
             <UpdatePopover
               currentVersion={appVersion}
               state={updates.state}
+              canInstall={updates.canInstall}
               autoCheck={updates.autoCheck}
               onSetAutoCheck={updates.setAutoCheck}
               onCheckNow={updates.checkNow}
@@ -1598,7 +1599,15 @@ function App() {
       />
       <UpdateDialog
         version={updates.offeredVersion}
-        onUpdate={updates.download}
+        canInstall={updates.canInstall}
+        onUpdate={() => {
+          if (updates.canInstall) {
+            updates.download();
+          } else {
+            openReleasePage(updates.offeredVersion);
+            updates.later();
+          }
+        }}
         onLater={updates.later}
         onSkip={updates.skip}
         onWhatsNew={() => openReleasePage(updates.offeredVersion)}
