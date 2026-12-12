@@ -2,7 +2,11 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-const SUPPORTED_EXTENSIONS: [&str; 5] = ["md", "markdown", "json", "yaml", "yml"];
+// `.svg` opens as XML too, but is left out here: path data and embedded images
+// would drown the results.
+const SUPPORTED_EXTENSIONS: [&str; 10] = [
+    "md", "markdown", "json", "yaml", "yml", "xml", "xsd", "xsl", "xslt", "plist",
+];
 const PREVIEW_LIMIT: usize = 160;
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -181,6 +185,22 @@ mod tests {
         assert_eq!(json.matches[0].line_number, 1);
 
         std::fs::remove_dir_all(&root).expect("remove fixture folder");
+    }
+
+    #[test]
+    fn searches_xml_files_but_not_svg() {
+        let root = fixture_root();
+        std::fs::create_dir_all(&root).expect("create fixture folder");
+        for name in ["a.xml", "b.plist", "c.svg"] {
+            std::fs::write(root.join(name), "<needle/>\n").expect("write fixture");
+        }
+
+        let files = search_workspace_impl(&root, "needle").expect("search succeeds");
+        let mut names: Vec<_> = files.iter().map(|file| file.name.as_str()).collect();
+        names.sort_unstable();
+        assert_eq!(names, ["a.xml", "b.plist"]);
+
+        std::fs::remove_dir_all(root).expect("remove fixture folder");
     }
 
     #[test]

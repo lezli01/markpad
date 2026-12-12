@@ -1,7 +1,7 @@
 # MarkPad Architecture
 
 MarkPad is a cross-platform desktop app for editing Markdown (and the data
-languages JSON and YAML) with a live preview. This is the high-level map;
+languages JSON, YAML and XML) with a live preview. This is the high-level map;
 feature-level specs live under [`specs/`](../specs).
 
 ## Frontend
@@ -36,15 +36,18 @@ false notice.
 
 CodeMirror 6 provides the editing surface for every language, with line numbers
 and code folding. The per-language extensions live in a compartment, so a buffer
-can switch between Markdown, JSON and YAML (`src/lib/documentLanguage.ts`)
+can switch between Markdown, JSON, YAML and XML (`src/lib/documentLanguage.ts`)
 without losing its content or undo history. Markdown documents get the
-formatting keymap and toolbar commands (`src/lib/formatActions.ts`); the two
+formatting keymap and toolbar commands (`src/lib/formatActions.ts`); the
 data languages get linting, folding, typing comforts
-(`src/lib/jsonAutoEdit.ts`, `src/lib/yamlAutoEdit.ts`) and their own rewrite
+(`src/lib/jsonAutoEdit.ts`, `src/lib/yamlAutoEdit.ts`, `src/lib/xmlAutoEdit.ts`) and their own rewrite
 actions, dispatched onto the view by `src/lib/dataActions.ts` over the pure text
-transformations in `src/lib/jsonActions.ts` and `src/lib/yamlActions.ts`. YAML's
+transformations in `src/lib/jsonActions.ts`, `src/lib/yamlActions.ts` and
+`src/lib/xmlActions.ts`. YAML's
 rewrites and diagnostics go through the `yaml` package's document model, which is
-what keeps comments and anchors alive across a Format.
+what keeps comments and anchors alive across a Format. XML is validated with
+`saxes`, and rewritten by moving slices of the source rather than by dumping a
+parsed tree, so only layout whitespace can change.
 
 ## Markdown Rendering
 

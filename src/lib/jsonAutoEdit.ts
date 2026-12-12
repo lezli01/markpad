@@ -33,7 +33,7 @@ import {
   closeBracketsKeymap,
   insertBracket,
 } from "@codemirror/autocomplete";
-import { runDataAction } from "./dataActions";
+import { pasteRewritten, wholeBufferPaste } from "./dataActions";
 import { applyJsonTextAction } from "./jsonActions";
 
 /** Where the caret sits inside the innermost container.
@@ -407,45 +407,20 @@ export function applyJsonAutoEdit(
   return true;
 }
 
-/** True when a paste over [from, to) is the whole content of the buffer. */
-function isWholeBufferPaste(doc: Text, from: number, to: number): boolean {
-  if (from === 0 && to === doc.length) return true;
-  return doc.toString().trim() === "";
+/** Pretty-printed JSON, or null for clipboard text that is not JSON. */
+function formatPastedJson(clipboard: string): string | null {
+  const result = applyJsonTextAction(clipboard, "format");
+  return result.kind === "ok" ? result.text : null;
 }
 
-/**
- * Pretty-print JSON pasted into an empty buffer, or over a fully selected one.
- * Returns false — leaving the paste to CodeMirror — for a paste into an
- * existing document, or for clipboard text that is not JSON.
- */
+/** Pretty-print JSON pasted into an empty buffer, or over a fully selected one. */
 export function pasteJson(
   view: EditorView,
   from: number,
   to: number,
   clipboard: string,
 ): boolean {
-  if (clipboard.trim() === "") return false;
-  if (!isWholeBufferPaste(view.state.doc, from, to)) return false;
-  if (applyJsonTextAction(clipboard, "format").kind !== "ok") return false;
-
-  view.dispatch({
-    changes: { from, to, insert: clipboard },
-    selection: { anchor: from + clipboard.length },
-    userEvent: "input.paste",
-  });
-  // A second transaction, isolated in the history by runDataAction: one undo
-  // hands back the exact clipboard text, a second removes the paste.
-  runDataAction(view, "json", "format");
-  return true;
-}
-
-function handlePaste(event: ClipboardEvent, view: EditorView): boolean {
-  const { ranges, main } = view.state.selection;
-  if (ranges.length !== 1) return false;
-  const clipboard = event.clipboardData?.getData("text/plain") ?? "";
-  if (!pasteJson(view, main.from, main.to, clipboard)) return false;
-  event.preventDefault();
-  return true;
+  return pasteRewritten(view, from, to, clipboard, formatPastedJson);
 }
 
 /** Quoting, separators and format-on-paste. */
@@ -459,7 +434,7 @@ export function jsonAutoEdit(): Extension {
       if (ranges.length !== 1 || !main.empty || main.head !== from) return false;
       return applyJsonAutoEdit(view, from, text);
     }),
-    EditorView.domEventHandlers({ paste: handlePaste }),
+    wholeBufferPaste(formatPastedJson),
   ];
 }
 

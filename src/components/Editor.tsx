@@ -17,6 +17,7 @@ import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { json, jsonLanguage, jsonParseLinter } from "@codemirror/lang-json";
 import { yaml, yamlLanguage } from "@codemirror/lang-yaml";
+import { xml, xmlLanguage } from "@codemirror/lang-xml";
 import { linter } from "@codemirror/lint";
 import {
   foldGutter,
@@ -38,6 +39,8 @@ import {
 } from "../lib/documentLanguage";
 import { runDataAction, type DataAction } from "../lib/dataActions";
 import { jsonTypingExtensions } from "../lib/jsonAutoEdit";
+import { xmlDiagnostics } from "../lib/xmlActions";
+import { xmlTypingExtensions } from "../lib/xmlAutoEdit";
 import { yamlDiagnostics } from "../lib/yamlActions";
 import { yamlTypingExtensions } from "../lib/yamlAutoEdit";
 import {
@@ -80,7 +83,7 @@ type EditorProps = {
   language: DocumentLanguage;
   onChange: (next: string) => void;
   onActiveFormatsChange?: (active: FormatAction[]) => void;
-  /** Outcome of every JSON/YAML action: a parse-error message, or null on
+  /** Outcome of every data-language action: a parse-error message, or null on
       success so the app can clear a previously shown banner. The editor pane has
       no chrome of its own for messages. */
   onDataActionResult?: (error: string | null) => void;
@@ -141,7 +144,7 @@ const editorTheme = EditorView.theme({
   ".cm-activeLineGutter, .cm-activeLine": {
     backgroundColor: "transparent",
   },
-  // The rules below only apply in JSON and YAML mode (markdown states include
+  // The rules below only apply in the data languages (markdown states include
   // no fold or lint extensions).
   ".cm-foldGutter .cm-gutterElement": {
     cursor: "pointer",
@@ -193,12 +196,30 @@ const yamlHighlightStyle = HighlightStyle.define([
   },
 ]);
 
+// Tag names share the key color and attribute names the literal one, so the two
+// stay apart inside a tag.
+const xmlHighlightStyle = HighlightStyle.define([
+  { tag: tags.tagName, color: "var(--syntax-key)" },
+  { tag: tags.attributeName, color: "var(--syntax-literal)" },
+  {
+    tag: [tags.attributeValue, tags.special(tags.string)],
+    color: "var(--syntax-string)",
+  },
+  { tag: tags.character, color: "var(--syntax-number)" },
+  { tag: tags.comment, color: "var(--syntax-comment)" },
+  {
+    tag: [tags.angleBracket, tags.definitionOperator, tags.meta],
+    color: "var(--muted)",
+  },
+]);
+
 // Which language a state was built with. Identity check against the language
 // facet, so snapshot-restored states report correctly without extra tracking.
 function stateLanguage(state: EditorState): DocumentLanguage {
   const facet = state.facet(languageFacet);
   if (facet === jsonLanguage) return "json";
   if (facet === yamlLanguage) return "yaml";
+  if (facet === xmlLanguage) return "xml";
   return "markdown";
 }
 
@@ -214,6 +235,8 @@ const jsonLinter = linter((view) =>
 );
 
 const yamlLinter = linter((view) => yamlDiagnostics(view.state.doc.toString()));
+
+const xmlLinter = linter((view) => xmlDiagnostics(view.state.doc.toString()));
 
 const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
   {
@@ -287,7 +310,7 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
     [],
   );
 
-  // Format wins over any default binding for the same chord. Shared by both
+  // Format wins over any default binding for the same chord. Shared by the
   // data languages — dispatchDataAction routes on the state's own language.
   const formatKeymap = useMemo(
     () =>
@@ -327,6 +350,17 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
           yaml(),
           yamlLinter,
           syntaxHighlighting(yamlHighlightStyle),
+          foldGutter(),
+        ];
+      }
+      if (lang === "xml") {
+        return [
+          formatKeymap,
+          keymap.of([...foldKeymap]),
+          xmlTypingExtensions(),
+          xml(),
+          xmlLinter,
+          syntaxHighlighting(xmlHighlightStyle),
           foldGutter(),
         ];
       }

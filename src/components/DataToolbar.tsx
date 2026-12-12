@@ -3,7 +3,7 @@ import type { DataAction } from "../lib/dataActions";
 import { LANGUAGE_LABELS, type DataLanguage } from "../lib/documentLanguage";
 
 // The data-language counterpart of FormatToolbar: shown in the editor pane
-// header while a JSON or YAML document is active. Text labels instead of icons
+// header while a JSON, YAML or XML document is active. Text labels instead of icons
 // — actions like "Sort keys" have no universally recognized glyph.
 
 type DataToolbarProps = {
@@ -25,7 +25,8 @@ type Group = {
 
 // Per language, because the words differ where the languages do: YAML has
 // mappings and sequences rather than objects and arrays, and no Minify —
-// collapsing YAML to flow style is not what anyone means by minifying it.
+// collapsing YAML to flow style is not what anyone means by minifying it. XML has
+// no Sort keys, because the order of its elements is content.
 const GROUPS: Record<DataLanguage, ReadonlyArray<Group>> = {
   json: [
     {
@@ -93,6 +94,41 @@ const GROUPS: Record<DataLanguage, ReadonlyArray<Group>> = {
           id: "expandAll",
           label: "Expand all",
           title: "Expand all mappings, sequences and block literals",
+        },
+      ],
+    },
+  ],
+  xml: [
+    {
+      id: "rewrite",
+      label: "Rewrite XML",
+      actions: [
+        {
+          id: "format",
+          label: "Format",
+          title:
+            "Format XML, 2-space indent, text content kept (Shift+Alt+F)",
+        },
+        {
+          id: "minify",
+          label: "Minify",
+          title: "Remove the whitespace between elements",
+        },
+      ],
+    },
+    {
+      id: "folding",
+      label: "Folding",
+      actions: [
+        {
+          id: "collapseAll",
+          label: "Collapse all",
+          title: "Collapse all elements",
+        },
+        {
+          id: "expandAll",
+          label: "Expand all",
+          title: "Expand all elements",
         },
       ],
     },

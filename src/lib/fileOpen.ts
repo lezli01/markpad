@@ -25,6 +25,10 @@ import type { DocumentLanguage } from "./documentLanguage";
 const MARKDOWN_FILTER = { name: "Markdown", extensions: ["md", "markdown"] };
 const JSON_FILTER = { name: "JSON", extensions: ["json"] };
 const YAML_FILTER = { name: "YAML", extensions: ["yaml", "yml"] };
+const XML_FILTER = {
+  name: "XML",
+  extensions: ["xml", "xsd", "xsl", "xslt", "svg", "plist"],
+};
 const ALL_FILES_FILTER = { name: "All Files", extensions: ["*"] };
 
 // Save-As leads with the document's own language so the dialog defaults to the
@@ -33,9 +37,34 @@ const SAVE_FILTERS: Record<
   DocumentLanguage,
   ReadonlyArray<{ name: string; extensions: string[] }>
 > = {
-  markdown: [MARKDOWN_FILTER, JSON_FILTER, YAML_FILTER, ALL_FILES_FILTER],
-  json: [JSON_FILTER, MARKDOWN_FILTER, YAML_FILTER, ALL_FILES_FILTER],
-  yaml: [YAML_FILTER, MARKDOWN_FILTER, JSON_FILTER, ALL_FILES_FILTER],
+  markdown: [
+    MARKDOWN_FILTER,
+    JSON_FILTER,
+    YAML_FILTER,
+    XML_FILTER,
+    ALL_FILES_FILTER,
+  ],
+  json: [
+    JSON_FILTER,
+    MARKDOWN_FILTER,
+    YAML_FILTER,
+    XML_FILTER,
+    ALL_FILES_FILTER,
+  ],
+  yaml: [
+    YAML_FILTER,
+    MARKDOWN_FILTER,
+    JSON_FILTER,
+    XML_FILTER,
+    ALL_FILES_FILTER,
+  ],
+  xml: [
+    XML_FILTER,
+    MARKDOWN_FILTER,
+    JSON_FILTER,
+    YAML_FILTER,
+    ALL_FILES_FILTER,
+  ],
 };
 
 export type OpenResult =
@@ -173,6 +202,7 @@ export async function openTextFile(): Promise<OpenResult> {
         MARKDOWN_FILTER,
         JSON_FILTER,
         YAML_FILTER,
+        XML_FILTER,
         ALL_FILES_FILTER,
       ],
     });

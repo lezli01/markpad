@@ -32,7 +32,7 @@ type WorkspaceProps = {
   onTextChange: (next: string) => void;
   onFormat: (id: FormatAction) => void;
   onDataAction: (id: DataAction) => void;
-  /** Parse-error message from a JSON/YAML action, or null on success (clears
+  /** Parse-error message from a data-language action, or null on success (clears
       any previously shown banner). */
   onDataActionResult: (error: string | null) => void;
   onLanguageChange: (language: DocumentLanguage) => void;
@@ -104,7 +104,7 @@ export default function Workspace({
 }: WorkspaceProps) {
   const [activeFormats, setActiveFormats] = useState<FormatAction[]>([]);
 
-  // JSON and YAML documents are editor-only: the markdown preview would render
+  // Data documents (JSON, YAML, XML) are editor-only: the markdown preview would render
   // the buffer as markdown garbage, so it is never mounted and the view mode is
   // effectively "editor" regardless of the (untouched) saved preference.
   const isData = isDataLanguage(language);
