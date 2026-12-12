@@ -10,7 +10,7 @@
 
 <p align="center">
   Edit Markdown on the left, see it rendered on the right — with a recent-files<br>
-  sidebar, workspace search, JSON and YAML editing, light/dark theming, auto-save,<br>
+  sidebar, workspace search, JSON, YAML and XML editing, light/dark theming, auto-save,<br>
   and OS file-association handling, in a small native <code>Tauri</code> app for Windows, Linux, and macOS.
 </p>
 
@@ -60,7 +60,7 @@ side-by-side work:
 - **Live split-pane preview.** Edit Markdown in a line-numbered editor on the left, see it rendered on the right.
 - **Synced scrolling.** In split view the panes follow each other — scroll either one and the other tracks the same part of the document, staying aligned even across tall images and long code blocks.
 - **Find in the active document.** Use the toolbar magnifier or `Ctrl/⌘+F` to open MarkPad's own search bar instead of the webview's full-interface find. Every match is highlighted with a live position/count; `Enter` and `Shift+Enter` move forward and backward with wraparound, and `Escape` closes search. In preview-only mode it searches the rendered text instead, so `**bold** text` is found as `bold text`; in split view the preview highlights its matches alongside the editor's.
-- **Search across open files or a folder.** Open the dedicated search sidebar from the toolbar or with `Ctrl/⌘+Shift+F`. It searches every file currently open in MarkPad by default — including unsaved drafts and edits — or you can switch to a selected folder and scan every Markdown, JSON, and YAML file beneath it. Results are grouped by file with paths, matching line numbers, and text previews; selecting one activates the file and places the cursor on that line, or in preview-only mode scrolls to it and briefly highlights the block.
+- **Search across open files or a folder.** Open the dedicated search sidebar from the toolbar or with `Ctrl/⌘+Shift+F`. It searches every file currently open in MarkPad by default — including unsaved drafts and edits — or you can switch to a selected folder and scan every Markdown, JSON, YAML, and XML file beneath it (SVGs are left out, as their path data would drown the results). Results are grouped by file with paths, matching line numbers, and text previews; selecting one activates the file and places the cursor on that line, or in preview-only mode scrolls to it and briefly highlights the block.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/search-dark.png">
@@ -69,7 +69,7 @@ side-by-side work:
 
 - **Document outline.** Open the outline sidebar from the toolbar or with `Ctrl/⌘+Shift+O` to browse every heading of the current Markdown file as an indented table of contents that updates as you type. Clicking a heading jumps straight to it — the editor puts it at the top of the view, and the preview follows in split and preview modes.
 - **In-document link navigation.** Headings get anchor ids, so clicking an in-page link in the preview — like a table of contents `[Section](#section)` — smooth-scrolls to that heading within the preview pane.
-- **Links open where they belong.** Web and mail links in the preview open in your default browser or mail app, and links to other Markdown, JSON, or YAML files (`[Guide](docs/guide.md)`) open them in markpad, resolved relative to the current file. The markpad window itself only ever shows markpad: links, forms, and pop-ups can never turn it into a browser.
+- **Links open where they belong.** Web and mail links in the preview open in your default browser or mail app, and links to other Markdown, JSON, YAML, or XML files (`[Guide](docs/guide.md)`) open them in markpad, resolved relative to the current file. The markpad window itself only ever shows markpad: links, forms, and pop-ups can never turn it into a browser.
 - **Diagrams from fenced code.** A ` ```mermaid ` block renders as a diagram in the preview — flowcharts, sequence, class, state, ER, gantt, pie, mindmap, timeline, git graphs and the rest of [Mermaid](https://mermaid.js.org/)'s catalogue — and ` ```dot ` (or `graphviz`, `gv`) renders [Graphviz](https://graphviz.org/) DOT source. Both engines run entirely on your machine, follow the app's light/dark theme, and load only when a document actually has a diagram in it. Source that does not parse shows the engine's message inline with the block, so a half-typed diagram never blanks the preview.
 - **Copy code from the preview.** Hover a code block or diagram in the preview for a copy button in its corner. It copies the block exactly, or the diagram's source, without the final newline — so a command pasted into a terminal waits for you to press Enter.
 - **Formatting toolbar.** One-click Markdown formatting from the editor header — bold, italic, strikethrough, inline code, headings, bullet/numbered lists, quotes, links, images, code blocks, diagrams, tables, and horizontal rules — with shortcuts for the common ones (`Ctrl/⌘+B`, `+I`, `+E`, `+K`, and more). Buttons toggle the mark off when reapplied and light up to show the formatting at the cursor.
@@ -95,13 +95,15 @@ side-by-side work:
   <img src="docs/images/yaml-light.png" alt="MarkPad editing a YAML workflow: the editor fills the window with line numbers, a comment, highlighted keys, a quoted tag pattern, an &amp;defaults anchor and a folded build job, while the pane header offers Format, Sort keys, Collapse all, and Expand all next to the YAML language toggle and the view-mode switcher is disabled">
 </picture>
 
+- **XML file support.** Open an `.xml`, `.xsd`, `.xsl`, `.xslt`, `.svg`, or `.plist` file for syntax highlighting, live well-formedness checks, line numbers, and collapse/expand of elements, plus one-click Format (2-space indent, `Shift+Alt+F`) and Minify. Both only touch whitespace between elements: mixed text, CDATA, comments, `xml:space="preserve"` content, and the way you wrote your tags stay as they are. Like JSON and YAML, XML documents are editor-only.
+- **XML typing comforts.** Typing `>` adds the closing tag and `</` completes the open one, quotes pair inside tags but not in text, Enter between two tags opens an indented line, and XML pasted into an empty buffer is formatted. Every automatic insertion undoes on its own with `Ctrl+Z`.
 - **Recent files sidebar.** A left-hand panel lists up to 50 recently opened items — most-recent first, with modified files pinned to the top and marked. Click one to open it; modified and untitled documents keep their unsaved edits, cursor, and scroll position.
 - **Recents context menu.** Right-click an entry for its full path, Copy full path, Copy file name, Reveal in file manager, and the bulk closes — Close, Close others, Close all above, Close all below, Close all saved, and Close all. Bulk closes skip anything with unsaved edits, so they never open a prompt and never lose a draft; each entry shows how many items it would close and greys out at zero.
 - **Collapsible, resizable sidebar.** Drag the divider to resize the recent-files or search panel, or hide it entirely for distraction-free writing with the toolbar toggle or `Ctrl+\`; the width and collapsed state persist.
 - **New empty file.** Start a fresh Markdown document from the toolbar or `Ctrl+N` / `⌘N`; it appears in the recents list as an untitled draft, and the first Save prompts for a path.
 - **Light and dark theme.** Honors the operating system's appearance preference by default, with a manual toggle in the toolbar.
-- **Open files from disk.** Native file picker biased toward `.md`, `.markdown`, `.json`, `.yaml`, and `.yml`, with a fallback to all files.
-- **Open files from your file manager.** Set MarkPad as the default for `.md`, `.json`, or `.yaml` and a double-click opens MarkPad (or routes to the running instance).
+- **Open files from disk.** Native file picker biased toward `.md`, `.markdown`, `.json`, `.yaml`, `.yml`, and the XML family, with a fallback to all files.
+- **Open files from your file manager.** Set MarkPad as the default for `.md`, `.json`, `.yaml`, or `.xml` and a double-click opens MarkPad (or routes to the running instance).
 - **One window per user.** MarkPad runs as a single instance; new file requests bring the existing window to the foreground.
 - **Save back to disk.** Manual Save plus a visible modified indicator in the recents list so you always know whether your edits are on disk.
 - **Optional auto-save.** Tick the box once and edits land on disk shortly after you stop typing, while a file is open.
@@ -120,6 +122,7 @@ side-by-side work:
 - [CodeMirror 6](https://codemirror.net/) — editor
 - [markdown-it](https://github.com/markdown-it/markdown-it) — Markdown rendering
 - [yaml](https://eemeli.org/yaml/) — YAML parsing, validation, and comment-preserving rewrites
+- [saxes](https://github.com/lddubeau/saxes) — XML validation
 - [Mermaid](https://mermaid.js.org/) — diagrams from ` ```mermaid ` blocks
 - [@viz-js/viz](https://github.com/mdaines/viz-js) — Graphviz, compiled to run in the app
 - [DOMPurify](https://github.com/cure53/DOMPurify) — preview sanitization
@@ -190,7 +193,7 @@ application-data directory; nothing is sent over the network.
 
 Early development, but already usable day-to-day. The split-pane workspace, the
 recent-files sidebar with draft persistence, file open/save, view modes, theming,
-auto-save, folder-wide content search, JSON and YAML editing with formatting and
+auto-save, folder-wide content search, JSON, YAML and XML editing with formatting and
 folding, OS file-association handling, single-instance routing, outside-edit
 detection, and session restore are working today. Specs for shipped and
 in-progress features live under
