@@ -66,11 +66,15 @@ jobs:
         run: xvfb-run -a dbus-run-session -- python3 .github/update-test/run.py appimage
 
   rpm:
-    name: rpm on Fedora
+    name: rpm on Fedora ${{ matrix.fedora }}
     needs: linux
     if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        fedora: ['42', latest]
     runs-on: ubuntu-latest
-    container: fedora:latest
+    container: fedora:${{ matrix.fedora }}
     steps:
       - run: dnf install -y git python3 sudo procps-ng webkit2gtk4.1 gtk3 libappindicator-gtk3 xorg-x11-server-Xvfb xorg-x11-xauth dbus-daemon
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -86,7 +90,7 @@ jobs:
           cd /home/tester && sudo -u tester -H xvfb-run -a dbus-run-session -- python3 .github/update-test/run.py rpm
 
   windows:
-    name: NSIS and msi
+    name: Build for Windows
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -100,12 +104,25 @@ jobs:
           workspaces: './src-tauri -> target'
       - run: npm ci
       - run: python .github/update-test/build.py nsis,msi
-      - name: Update the NSIS install
-        run: python .github/update-test/run.py nsis
-      - name: Uninstall NSIS
-        if: ${{ !cancelled() }}
-        shell: pwsh
-        run: Start-Process "$env:LOCALAPPDATA\MarkPad Update Test\uninstall.exe" "/S" -Wait -ErrorAction Continue
-      - name: Update the msi install
-        if: ${{ !cancelled() }}
-        run: python .github/update-test/run.py msi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: update-test
+          retention-days: 3
+
+  # Separate machines: the msi installer reuses a folder an NSIS install left behind.
+  windows-update:
+    name: ${{ matrix.format }} on Windows
+    needs: windows
+    strategy:
+      fail-fast: false
+      matrix:
+        format: [nsis, msi]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+          path: update-test
+      - run: python .github/update-test/run.py ${{ matrix.format }}

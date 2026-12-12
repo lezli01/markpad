@@ -12,7 +12,11 @@ requests = []
 
 
 def sh(*cmd, **kw):
-    return subprocess.run([str(c) for c in cmd], check=True, text=True, capture_output=True, **kw).stdout.strip()
+    result = subprocess.run([str(c) for c in cmd], text=True, capture_output=True, **kw)
+    if result.returncode != 0:
+        print(result.stdout, result.stderr, flush=True)
+        result.check_returncode()
+    return result.stdout.strip()
 
 
 def digest(path):
@@ -51,7 +55,7 @@ if fmt == "deb":
     package = sh("dpkg-deb", "-f", old, "Package")
     exe, version = "/usr/bin/markpad", lambda: sh("dpkg-query", "-W", "-f", "${Version}", package)
 elif fmt == "rpm":
-    sh("sudo", "rpm", "-U", old)
+    sh("sudo", "dnf", "install", "-y", old)
     package = sh("rpm", "-qp", "--qf", "%{NAME}", old)
     exe, version = "/usr/bin/markpad", lambda: sh("rpm", "-q", "--qf", "%{VERSION}", package)
 elif fmt == "appimage":
