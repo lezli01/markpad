@@ -56,6 +56,16 @@
         ],
         "description": "YAML document",
         "name": "YAML"
+      },
+      {
+        "ext": [
+          "xml",
+          "xsd",
+          "xsl",
+          "xslt"
+        ],
+        "description": "XML document",
+        "name": "XML"
       }
     ]
   }

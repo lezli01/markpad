@@ -186,7 +186,7 @@ function EmptyState({ modKey }: { modKey: string }) {
           No file open
         </h2>
         <p className="text-sm text-[color:var(--muted)] mb-6">
-          Open an existing Markdown, JSON, or YAML file, or create a new one to
+          Open an existing Markdown, JSON, YAML, or XML file, or create a new one to
           start editing.
         </p>
         <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 items-center text-sm text-[color:var(--text)] text-left">
@@ -275,7 +275,7 @@ function App() {
     : "markdown";
   const activeSaving =
     activeItem !== null && (savingById[activeItem.id] ?? false);
-  // JSON and YAML have no preview, whatever view mode is saved.
+  // The data languages have no preview, whatever view mode is saved.
   const previewOnly = viewMode === "preview" && !isDataLanguage(activeLanguage);
   const saveEnabled = activeItem !== null && !activeSaving;
   const searchOpen = activeId !== null && searchItemId === activeId;

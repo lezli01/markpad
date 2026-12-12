@@ -172,7 +172,7 @@ export default function WorkspaceSearchPanel({
             Search files
           </h2>
           <p className="text-[11px] leading-tight text-[color:var(--muted)]">
-            Markdown, JSON, and YAML
+            Markdown, JSON, YAML, and XML
           </p>
         </div>
         <button

@@ -20,7 +20,7 @@
     --accent-soft  translucent accent wash for the active list row
     --selection    editor text-selection background
     --code-bg      inline code / code-block background in the preview
-    --syntax-*     editor syntax token colors, shared by the JSON and YAML
+    --syntax-*     editor syntax token colors, shared by the JSON, YAML and XML
                    highlight styles: keys, strings, numbers, literals
                    (true/false/null, and YAML anchors, aliases and tags), and
                    comments. Punctuation takes --muted.

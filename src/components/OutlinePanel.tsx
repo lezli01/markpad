@@ -3,7 +3,7 @@ import type { Heading } from "../lib/markdown";
 type OutlinePanelProps = {
   /** Name of the active document, or null when nothing is open. */
   fileName: string | null;
-  /** Only Markdown has headings; JSON and YAML get an explanation instead. */
+  /** Only Markdown has headings; the data languages get an explanation instead. */
   isMarkdown: boolean;
   headings: Heading[];
   onSelect: (line: number) => void;

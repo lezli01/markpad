@@ -20,6 +20,14 @@ describe("languageFromPath", () => {
     expect(languageFromPath("/home/user/CI.YML")).toBe("yaml");
   });
 
+  it("detects the XML family, case-insensitively", () => {
+    for (const name of ["a.xml", "a.XSD", "a.xsl", "a.xslt", "a.svg", "a.plist"]) {
+      expect(languageFromPath(`/home/user/${name}`)).toBe("xml");
+      expect(hasLanguageExtension(name)).toBe(true);
+    }
+    expect(languageFromPath("archive.xml.bak")).toBe("markdown");
+  });
+
   it("defaults everything else to markdown", () => {
     expect(languageFromPath("notes.md")).toBe("markdown");
     expect(languageFromPath("notes.markdown")).toBe("markdown");

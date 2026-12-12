@@ -27,7 +27,7 @@ import {
   closeBrackets,
   closeBracketsKeymap,
 } from "@codemirror/autocomplete";
-import { rewriteDocument } from "./dataActions";
+import { pasteRewritten, wholeBufferPaste } from "./dataActions";
 import { jsonToYaml } from "./yamlActions";
 
 /** One indentation level. YAML forbids tabs as indentation, so this is spaces
@@ -163,50 +163,26 @@ export function applyYamlColon(view: EditorView, from: number): boolean {
   return true;
 }
 
-/** True when a paste over [from, to) is the whole content of the buffer. */
-function isWholeBufferPaste(view: EditorView, from: number, to: number): boolean {
-  if (from === 0 && to === view.state.doc.length) return true;
-  return view.state.doc.toString().trim() === "";
-}
-
 /**
  * Land JSON pasted into an empty YAML buffer (or over a fully selected one) as
- * YAML. Returns false — leaving the paste to CodeMirror — for a paste into an
- * existing document, or for clipboard text that is not a JSON object or array.
+ * YAML. Returns null for clipboard text that is not a JSON object or array.
  *
  * JSON *is* valid YAML, so pasting it verbatim would look like it worked and
  * leave a JSON-shaped file behind; this is the JSON document's
  * pretty-print-on-paste, pointed at the language of the buffer it lands in.
  */
+function convertPastedJson(clipboard: string): string | null {
+  const converted = jsonToYaml(clipboard);
+  return converted.kind === "ok" ? converted.text : null;
+}
+
 export function pasteJsonAsYaml(
   view: EditorView,
   from: number,
   to: number,
   clipboard: string,
 ): boolean {
-  if (clipboard.trim() === "") return false;
-  if (!isWholeBufferPaste(view, from, to)) return false;
-  const converted = jsonToYaml(clipboard);
-  if (converted.kind !== "ok") return false;
-
-  view.dispatch({
-    changes: { from, to, insert: clipboard },
-    selection: { anchor: from + clipboard.length },
-    userEvent: "input.paste",
-  });
-  // A second transaction, isolated in the history by rewriteDocument: one undo
-  // hands back the exact clipboard text, a second removes the paste.
-  rewriteDocument(view, converted.text);
-  return true;
-}
-
-function handlePaste(event: ClipboardEvent, view: EditorView): boolean {
-  const { ranges, main } = view.state.selection;
-  if (ranges.length !== 1) return false;
-  const clipboard = event.clipboardData?.getData("text/plain") ?? "";
-  if (!pasteJsonAsYaml(view, main.from, main.to, clipboard)) return false;
-  event.preventDefault();
-  return true;
+  return pasteRewritten(view, from, to, clipboard, convertPastedJson);
 }
 
 /** The colon comfort and JSON-as-YAML paste. */
@@ -219,7 +195,7 @@ export function yamlAutoEdit(): Extension {
       if (!isBareCaret(view, from)) return false;
       return applyYamlColon(view, from);
     }),
-    EditorView.domEventHandlers({ paste: handlePaste }),
+    wholeBufferPaste(convertPastedJson),
   ];
 }
 
