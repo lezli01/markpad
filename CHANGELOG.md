@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.15.0](https://github.com/lezli01/markpad/compare/v0.14.1...v0.15.0) (2026-12-12)
+
+
+### Features
+
+* add XML file support ([93a713f](https://github.com/lezli01/markpad/commit/93a713f5a2342b8b737a131d1250fa9723bda02a))
+* check for updates and install them from the app ([5ca909a](https://github.com/lezli01/markpad/commit/5ca909a70344be739e10e9b8e06e9e7895b1c1f0))
+* copy buttons and search in the preview ([46dcca5](https://github.com/lezli01/markpad/commit/46dcca550be6a5f820f6645d72a373d44a49c6e8))
+* **preview:** add copy buttons to code blocks and diagrams ([1be3fce](https://github.com/lezli01/markpad/commit/1be3fce24573118b32a278ed392b19092a8b82d4)), closes [#192](https://github.com/lezli01/markpad/issues/192)
+* **search:** search inside the preview ([78136dc](https://github.com/lezli01/markpad/commit/78136dcc52295da82ed3d165361b47f82713935f)), closes [#193](https://github.com/lezli01/markpad/issues/193)
+* **updates:** add a session write that reports failure ([a671408](https://github.com/lezli01/markpad/commit/a6714085ff7d5c4f57f97efe812ca788d91127b3)), closes [#198](https://github.com/lezli01/markpad/issues/198)
+* **updates:** add update rules and preferences ([3893b84](https://github.com/lezli01/markpad/commit/3893b845a60822517eab2a88addc479b674260b4)), closes [#198](https://github.com/lezli01/markpad/issues/198)
+* **updates:** offer and install updates from the app ([81a8788](https://github.com/lezli01/markpad/commit/81a8788f02c6727730c533acfa1f9a8b35d3a8de)), closes [#198](https://github.com/lezli01/markpad/issues/198)
+* **updates:** send rpm installs to the download page ([9178f31](https://github.com/lezli01/markpad/commit/9178f316363c8f5d2a73e3e0415a42d76ac86c63)), closes [#198](https://github.com/lezli01/markpad/issues/198)
+* **xml:** add XML as a document language ([4182342](https://github.com/lezli01/markpad/commit/4182342c885bc5a6fadc77141ac6bd99069e7be2)), closes [#196](https://github.com/lezli01/markpad/issues/196)
+* **xml:** add XML formatting, minifying and validation ([c00c051](https://github.com/lezli01/markpad/commit/c00c0518becb0ae21497f4452bc2b9353fca24dd))
+
+
+### Bug Fixes
+
+* **xml:** scan doctypes without exponential backtracking ([2d2f5b0](https://github.com/lezli01/markpad/commit/2d2f5b03ec8c739bfe971e841c665fa3b687337c))
+
 ## [0.14.1](https://github.com/lezli01/markpad/compare/v0.14.0...v0.14.1) (2026-10-25)
 
 
