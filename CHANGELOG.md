@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.15.1](https://github.com/lezli01/markpad/compare/v0.15.0...v0.15.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **deps:** update bundled dependencies ([8eab11e](https://github.com/lezli01/markpad/commit/8eab11e159608554c0c6e71b16fd85141c4d4157))
+* **deps:** update bundled dependencies ([46e03bb](https://github.com/lezli01/markpad/commit/46e03bb90b279507b9c8fc2356a60d55a3e119c9))
+
 ## [0.15.0](https://github.com/lezli01/markpad/compare/v0.14.1...v0.15.0) (2026-12-12)
 
 
