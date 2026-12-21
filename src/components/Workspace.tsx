@@ -46,6 +46,8 @@ type WorkspaceProps = {
   onFindPrevious: () => void;
   onSearchResultChange: (status: SearchStatus) => void;
   onCloseSearch: () => void;
+  /** Whether the preview fetches images from the web. */
+  allowRemoteImages: boolean;
   /** Ref objects (not callback refs): scroll sync reads both handles here. */
   editorRef?: RefObject<EditorHandle | null>;
   previewRef?: RefObject<PreviewHandle | null>;
@@ -99,6 +101,7 @@ export default function Workspace({
   onFindPrevious,
   onSearchResultChange,
   onCloseSearch,
+  allowRemoteImages,
   editorRef,
   previewRef,
 }: WorkspaceProps) {
@@ -274,6 +277,8 @@ export default function Workspace({
                   searchOpen && editorHidden ? onSearchResultChange : undefined
                 }
                 onScroll={handlePreviewScroll}
+                allowRemoteImages={allowRemoteImages}
+                onToggleTask={(line) => editorRef?.current?.toggleTask(line)}
               />
             </div>
           </section>

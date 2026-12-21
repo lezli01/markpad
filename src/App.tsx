@@ -83,6 +83,7 @@ import {
 } from "./lib/workspaceSearch";
 import {
   getAutoSave,
+  getRemoteImages,
   getSidebarCollapsed,
   getSidebarWidth,
   getTheme,
@@ -269,6 +270,7 @@ function App() {
   const [viewMode, setViewMode] = useState<ViewMode>(() => getViewMode());
   const [theme, setThemeState] = useState<Theme>(() => getTheme());
   const [autoSave, setAutoSaveState] = useState<boolean>(() => getAutoSave());
+  const [remoteImages] = useState<boolean>(() => getRemoteImages());
   const [sidebarWidth, setSidebarWidth] = useState<number>(() =>
     getSidebarWidth(),
   );
@@ -1645,6 +1647,7 @@ function App() {
               onFindPrevious={handleFindPrevious}
               onSearchResultChange={setSearchStatus}
               onCloseSearch={handleCloseSearch}
+              allowRemoteImages={remoteImages}
               editorRef={editorRef}
               previewRef={previewRef}
             />

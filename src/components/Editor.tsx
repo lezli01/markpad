@@ -38,6 +38,7 @@ import {
   type DocumentLanguage,
 } from "../lib/documentLanguage";
 import { runDataAction, type DataAction } from "../lib/dataActions";
+import { toggleTaskInLine } from "../lib/markdownExtensions";
 import { jsonTypingExtensions } from "../lib/jsonAutoEdit";
 import { xmlDiagnostics } from "../lib/xmlActions";
 import { xmlTypingExtensions } from "../lib/xmlAutoEdit";
@@ -76,6 +77,8 @@ export type EditorHandle = {
   /** Source line shown at the top of the viewport, or null before mount. */
   getSyncLine(): number | null;
   scrollToSyncLine(line: number): void;
+  /** Flip the `[ ]` / `[x]` of the task list item on a 1-based line. */
+  toggleTask(lineNumber: number): void;
 };
 
 type EditorProps = {
@@ -531,6 +534,20 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
         // Scrolling by d moves documentTop by -d, so the delta lands the target
         // height exactly at the top edge.
         view.scrollDOM.scrollTop += target - current;
+      },
+      toggleTask: (lineNumber) => {
+        const view = viewRef.current;
+        if (!view || lineNumber < 1 || lineNumber > view.state.doc.lines) return;
+        const line = view.state.doc.line(lineNumber);
+        const next = toggleTaskInLine(line.text);
+        if (next === null) return;
+        // A single-character change, so undo restores exactly the old mark.
+        let at = 0;
+        while (line.text[at] === next[at]) at++;
+        view.dispatch({
+          changes: { from: line.from + at, to: line.from + at + 1, insert: next[at] },
+          userEvent: "input.toggleTask",
+        });
       },
     }),
     [emitActiveFormats, dispatchDataAction],

@@ -352,3 +352,157 @@ body {
   white-space: pre-wrap;
   color: var(--text);
 }
+
+/* Code highlighted by highlight.js (see highlightCode in lib/markdown.ts).
+   Token colours reuse the editor's --syntax-* palette, so the preview and the
+   data-language editors read as one theme. */
+.markpad-preview .hljs-keyword,
+.markpad-preview .hljs-selector-tag,
+.markpad-preview .hljs-doctag,
+.markpad-preview .hljs-section,
+.markpad-preview .hljs-name,
+.markpad-preview .hljs-attr {
+  color: var(--syntax-key);
+}
+
+.markpad-preview .hljs-string,
+.markpad-preview .hljs-regexp,
+.markpad-preview .hljs-addition,
+.markpad-preview .hljs-template-tag {
+  color: var(--syntax-string);
+}
+
+.markpad-preview .hljs-number,
+.markpad-preview .hljs-deletion {
+  color: var(--syntax-number);
+}
+
+.markpad-preview .hljs-literal,
+.markpad-preview .hljs-title,
+.markpad-preview .hljs-built_in,
+.markpad-preview .hljs-type,
+.markpad-preview .hljs-symbol,
+.markpad-preview .hljs-bullet,
+.markpad-preview .hljs-variable,
+.markpad-preview .hljs-template-variable,
+.markpad-preview .hljs-selector-class,
+.markpad-preview .hljs-selector-id {
+  color: var(--syntax-literal);
+}
+
+.markpad-preview .hljs-comment,
+.markpad-preview .hljs-quote,
+.markpad-preview .hljs-meta {
+  color: var(--syntax-comment);
+}
+
+.markpad-preview .hljs-comment,
+.markpad-preview .hljs-quote,
+.markpad-preview .hljs-emphasis {
+  font-style: italic;
+}
+
+.markpad-preview .hljs-strong {
+  font-weight: 600;
+}
+
+/* Task lists. */
+.markpad-preview ul.contains-task-list,
+.markpad-preview ol.contains-task-list {
+  list-style: none;
+  padding-left: 0.25rem;
+}
+
+.markpad-preview li.task-list-item > ul,
+.markpad-preview li.task-list-item > ol {
+  padding-left: 1.5rem;
+}
+
+.markpad-task {
+  margin: 0 0.4em 0 0;
+  vertical-align: middle;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+/* GitHub alerts: a blockquote with a [!TYPE] marker. Upright text and a
+   coloured edge set them apart from an ordinary quote. */
+.markpad-preview blockquote.markpad-alert {
+  --alert: var(--accent);
+  border-left-color: var(--alert);
+  color: var(--text);
+  font-style: normal;
+}
+
+.markpad-alert-note { --alert: #3b82f6; }
+.markpad-alert-tip { --alert: #22c55e; }
+.markpad-alert-important { --alert: #a855f7; }
+.markpad-alert-warning { --alert: #f59e0b; }
+.markpad-alert-caution { --alert: #ef4444; }
+
+.markpad-preview .markpad-alert-title {
+  margin: 0 0 0.25rem;
+  font-weight: 600;
+  color: var(--alert);
+}
+
+/* Front matter: metadata, so it sits back from the content. */
+.markpad-preview pre.markpad-frontmatter {
+  font-size: 0.85em;
+  opacity: 0.8;
+}
+
+/* Footnotes. */
+.markpad-preview .footnotes {
+  margin-top: 2rem;
+  font-size: 0.875em;
+  color: var(--muted);
+}
+
+.markpad-preview .footnotes-sep {
+  margin-top: 2rem;
+}
+
+.markpad-preview .footnote-ref a,
+.markpad-preview .footnote-backref {
+  text-decoration: none;
+}
+
+/* Definition lists. */
+.markpad-preview dt {
+  font-weight: 600;
+  margin-top: 0.5rem;
+}
+
+.markpad-preview dd {
+  margin: 0.125rem 0 0.5rem 1.5rem;
+}
+
+/* Math (see lib/mathMount.ts). Until KaTeX has drawn it, the source shows in
+   the code font, so a formula never reads as prose. */
+.markpad-math:not([data-math-drawn]) {
+  font-family:
+    ui-monospace, "SF Mono", Monaco, Menlo, Consolas, "Liberation Mono",
+    monospace;
+  font-size: 0.85em;
+  color: var(--muted);
+}
+
+div.markpad-math {
+  margin: 0.75rem 0;
+  overflow-x: auto;
+  text-align: center;
+}
+
+/* An image the preview declined to load (a remote image with remote images
+   off, or a relative path in a document that has no folder yet). */
+.markpad-preview img[data-blocked-src] {
+  display: inline-block;
+  min-width: 6rem;
+  min-height: 1.5rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px dashed var(--border);
+  border-radius: 0.25rem;
+  color: var(--muted);
+  font-size: 0.85em;
+}

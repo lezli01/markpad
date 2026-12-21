@@ -12,6 +12,7 @@ const SIDEBAR_WIDTH_KEY = "markpad.sidebarWidth";
 const SIDEBAR_COLLAPSED_KEY = "markpad.sidebarCollapsed";
 const UPDATE_CHECK_KEY = "markpad.updateCheck";
 const SKIPPED_UPDATE_KEY = "markpad.skippedUpdate";
+const REMOTE_IMAGES_KEY = "markpad.remoteImages";
 
 // The recents sidebar can be dragged between these bounds; the default sits
 // comfortably for typical filenames without crowding the editor.
@@ -192,5 +193,22 @@ export function setSkippedUpdate(version: string): void {
     window.localStorage.setItem(SKIPPED_UPDATE_KEY, version);
   } catch (err) {
     console.warn("Failed to persist skipped update preference:", err);
+  }
+}
+
+/** Whether the preview fetches images from the web. On unless turned off. */
+export function getRemoteImages(): boolean {
+  try {
+    return window.localStorage.getItem(REMOTE_IMAGES_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+export function setRemoteImages(on: boolean): void {
+  try {
+    window.localStorage.setItem(REMOTE_IMAGES_KEY, on ? "on" : "off");
+  } catch (err) {
+    console.warn("Failed to persist remote images preference:", err);
   }
 }
