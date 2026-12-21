@@ -1,7 +1,7 @@
 [package]
 name = "markpad"
 version = "0.15.1"
-description = "A Tauri App"
+description = "Markdown editor with live preview"
 authors = ["lezli01"]
 license = "MIT"
 repository = "https://github.com/lezli01/markpad"
@@ -23,7 +23,6 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
-tauri-plugin-fs = "2"
 tauri-plugin-clipboard-manager = "2"
 tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }

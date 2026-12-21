@@ -48,16 +48,6 @@ pub fn canonicalize_arg(cwd: &Path, arg: &str) -> Option<PathBuf> {
     abs.canonicalize().ok().map(strip_unc_prefix)
 }
 
-#[tauri::command]
-pub async fn read_text_file_by_path(path: String) -> Result<String, String> {
-    std::fs::read_to_string(&path).map_err(|err| err.to_string())
-}
-
-#[tauri::command]
-pub async fn write_text_file_by_path(path: String, content: String) -> Result<(), String> {
-    std::fs::write(&path, content).map_err(|err| err.to_string())
-}
-
 /// A cheap "was this file rewritten?" stamp: modification time in milliseconds
 /// since the Unix epoch, plus the byte length.
 ///

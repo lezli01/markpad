@@ -1,13 +1,8 @@
 mod launch_files;
 mod navigation;
 mod session;
+mod text_file;
 mod workspace_search;
-
-// Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-#[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {}! You've been greeted from Rust!", name)
-}
 
 /// Relaunches after an update. `request_restart` always goes through
 /// `RunEvent::Exit`, which is where the single-instance lock is released;
@@ -25,7 +20,6 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(launch_files::LaunchFilesState::default())
@@ -35,11 +29,10 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            greet,
             restart_app,
             launch_files::get_pending_files,
-            launch_files::read_text_file_by_path,
-            launch_files::write_text_file_by_path,
+            text_file::read_text_file_by_path,
+            text_file::write_text_file_by_path,
             launch_files::stat_text_file_by_path,
             session::load_session,
             session::save_session,

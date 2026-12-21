@@ -7,8 +7,6 @@
     "core:default",
     "opener:default",
     "dialog:default",
-    "fs:allow-read-text-file",
-    "fs:allow-write-text-file",
     "clipboard-manager:allow-write-text",
     "updater:allow-check",
     "updater:allow-download",

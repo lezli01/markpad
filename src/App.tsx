@@ -50,6 +50,12 @@ import {
   type SessionRecord,
 } from "./lib/session";
 import { releaseUrl } from "./lib/updates";
+import {
+  asTextFormat,
+  DEFAULT_FORMAT,
+  sameFormat,
+  type TextFormat,
+} from "./lib/textFormat";
 import { useUpdates } from "./lib/useUpdates";
 import {
   asDocumentLanguage,
@@ -106,6 +112,12 @@ export type RecentItem = {
   loaded: boolean;
   text: string;
   savedText: string;
+  /** How the buffer will be written: encoding, byte-order mark, line endings.
+      Changing it from the status bar is an edit like any other, so it is
+      compared against `savedFormat` when deciding whether there is unsaved
+      work. Only meaningful while `loaded`. */
+  format: TextFormat;
+  savedFormat: TextFormat;
   lastActive: number;
   /** Manual language choice from the pane-header toggle; null means "derive
       from the path" (see resolveLanguage). Cleared on Save-As, where the
@@ -140,13 +152,15 @@ const SESSION_DEBOUNCE_MS = 400;
 // An item shows in the top "modified" tier (and keeps its buffer) when it's an
 // untitled draft, or a file with unsaved edits.
 function isModified(item: RecentItem): boolean {
-  return item.kind === "untitled" || item.text !== item.savedText;
+  return item.kind === "untitled" || hasUnsavedWork(item);
 }
 
 // Whether removing the item would discard actual unsaved content (drives the
 // confirm prompt). An empty untitled has nothing to lose.
 function hasUnsavedWork(item: RecentItem): boolean {
-  return item.text !== item.savedText;
+  return (
+    item.text !== item.savedText || !sameFormat(item.format, item.savedFormat)
+  );
 }
 
 // Display order: modified items on top, then clean items; MRU within each tier.
@@ -174,6 +188,8 @@ function buildSessionRecord(
       dirty: hasUnsavedWork(t),
       text: keepText ? t.text : null,
       saved_text: keepText ? t.savedText : null,
+      format: keepText ? t.format : null,
+      saved_format: keepText ? t.savedFormat : null,
       language: t.languageOverride,
     };
   });
@@ -386,7 +402,7 @@ function App() {
     setSearchStatus(EMPTY_SEARCH_STATUS);
     const prev = itemsRef.current.find((t) => t.id === prevId);
     const willRelease =
-      prev != null && prev.kind === "file" && prev.text === prev.savedText;
+      prev != null && prev.kind === "file" && !hasUnsavedWork(prev);
     if (!willRelease && editorRef.current) {
       const previous = editorStatesRef.current.get(prevId);
       editorStatesRef.current.set(prevId, {
@@ -408,6 +424,8 @@ function App() {
                 loaded: false,
                 text: "",
                 savedText: "",
+                format: DEFAULT_FORMAT,
+                savedFormat: DEFAULT_FORMAT,
                 // No buffer left to compare against, so any disk bookkeeping is
                 // meaningless — and a leftover flag would show a marker for a
                 // file that will simply be re-read on its next activation.
@@ -435,6 +453,8 @@ function App() {
                 loaded: true,
                 text: result.content,
                 savedText: result.content,
+                format: result.format,
+                savedFormat: result.format,
                 name: result.name,
                 diskBaseline: stamp,
                 external: null,
@@ -483,6 +503,8 @@ function App() {
               loaded: true,
               text: result.content,
               savedText: result.content,
+              format: result.format,
+              savedFormat: result.format,
               name: result.name,
               diskBaseline: stamp,
               external: null,
@@ -645,6 +667,8 @@ function App() {
               loaded: true,
               text,
               savedText,
+              format: asTextFormat(s.format),
+              savedFormat: asTextFormat(s.saved_format),
               lastActive: stamp,
               languageOverride: asDocumentLanguage(s.language),
               diskBaseline: null,
@@ -662,6 +686,8 @@ function App() {
               loaded: true,
               text: s.text,
               savedText: s.saved_text ?? "",
+              format: asTextFormat(s.format),
+              savedFormat: asTextFormat(s.saved_format),
               lastActive: stamp,
               languageOverride: asDocumentLanguage(s.language),
               // Stamps are not persisted, so a restored draft starts with an
@@ -680,6 +706,8 @@ function App() {
             loaded: false,
             text: "",
             savedText: "",
+            format: DEFAULT_FORMAT,
+            savedFormat: DEFAULT_FORMAT,
             lastActive: stamp,
             languageOverride: asDocumentLanguage(s.language),
             diskBaseline: null,
@@ -749,7 +777,7 @@ function App() {
     if (!autoSave) return;
     if (activeItem === null) return;
     if (activeItem.kind !== "file" || !activeItem.path) return;
-    if (activeItem.text === activeItem.savedText) return;
+    if (!hasUnsavedWork(activeItem)) return;
     if (savingById[activeItem.id]) return;
     // Hold off while an outside edit is waiting on the user: auto-saving here
     // would overwrite it before they had a chance to look. Answering the notice
@@ -775,7 +803,7 @@ function App() {
     if (
       cur &&
       cur.kind === "file" &&
-      cur.text === cur.savedText &&
+      !hasUnsavedWork(cur) &&
       next !== cur.savedText
     ) {
       bumpActive(id);
@@ -795,6 +823,8 @@ function App() {
       loaded: true,
       text: "",
       savedText: "",
+      format: DEFAULT_FORMAT,
+      savedFormat: DEFAULT_FORMAT,
       lastActive: stamp,
       languageOverride: null,
       diskBaseline: null,
@@ -827,6 +857,8 @@ function App() {
         loaded: true,
         text: result.content,
         savedText: result.content,
+        format: result.format,
+        savedFormat: result.format,
         lastActive: stamp,
         languageOverride: null,
         diskBaseline: null,
@@ -864,6 +896,8 @@ function App() {
         loaded: false,
         text: "",
         savedText: "",
+        format: DEFAULT_FORMAT,
+        savedFormat: DEFAULT_FORMAT,
         lastActive: stamp,
         languageOverride: null,
         diskBaseline: null,
@@ -926,12 +960,14 @@ function App() {
     if (!item) return false;
     setSavingById((prev) => ({ ...prev, [id]: true }));
     const outbound = item.text;
+    const outboundFormat = item.format;
     const displayName = item.name;
     let success = false;
     if (item.kind === "untitled") {
       const language = resolveLanguage(item.path, item.languageOverride);
       const result = await saveTextFileAs(
         outbound,
+        outboundFormat,
         `${item.name}.${defaultExtension(language)}`,
         language,
       );
@@ -945,6 +981,7 @@ function App() {
                   path: result.path,
                   name: result.name,
                   savedText: outbound,
+                  savedFormat: outboundFormat,
                   // A language-bearing extension is authoritative from here
                   // on; an extensionless/unknown path keeps the user's choice.
                   languageOverride: hasLanguageExtension(result.path)
@@ -963,7 +1000,7 @@ function App() {
       }
       // cancelled: no-op
     } else if (item.path) {
-      const result = await saveTextFile(item.path, outbound);
+      const result = await saveTextFile(item.path, outbound, outboundFormat);
       if (result.kind === "ok") {
         setItems((list) =>
           list.map((t) =>
@@ -971,6 +1008,7 @@ function App() {
               ? {
                   ...t,
                   savedText: outbound,
+                  savedFormat: outboundFormat,
                   // Our own write moves the stamp, so the old baseline is stale.
                   // Clearing it makes the next check read once and find the bytes
                   // it already expects — no notice, and no bookkeeping to get

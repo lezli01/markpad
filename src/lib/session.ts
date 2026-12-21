@@ -26,6 +26,11 @@ export type SessionItem = {
       language derives from the path. Absent in records written before JSON
       support — the Rust side defaults it to null. */
   language: string | null;
+  /** Encoding, BOM and line endings of a retained buffer, and of its saved
+      baseline; null for clean files, which are re-read from disk. Validated on
+      load (asTextFormat), so the Rust side treats them as opaque. */
+  format?: unknown;
+  saved_format?: unknown;
 };
 
 export type SessionRecord = {
