@@ -773,24 +773,31 @@ function App() {
   }, [theme]);
 
   // --- Auto-save (files with a path only; never auto-Save-As an untitled draft). ---
+  // Every file with unsaved edits is covered, not just the active one: switching
+  // to another file inside the debounce window must not leave the one just
+  // edited unsaved until it is visited again.
   useEffect(() => {
     if (!autoSave) return;
-    if (activeItem === null) return;
-    if (activeItem.kind !== "file" || !activeItem.path) return;
-    if (!hasUnsavedWork(activeItem)) return;
-    if (savingById[activeItem.id]) return;
-    // Hold off while an outside edit is waiting on the user: auto-saving here
-    // would overwrite it before they had a chance to look. Answering the notice
-    // either way — reload, or keep my version — releases the hold.
-    if (activeItem.external !== null) return;
-    const id = activeItem.id;
+    const due = items.filter(
+      (t) =>
+        t.kind === "file" &&
+        t.path !== null &&
+        t.loaded &&
+        hasUnsavedWork(t) &&
+        !savingById[t.id] &&
+        // Hold off while an outside edit is waiting on the user: auto-saving
+        // here would overwrite it before they had a chance to look. Answering
+        // the notice either way — reload, or keep my version — releases it.
+        t.external === null,
+    );
+    if (due.length === 0) return;
     const handle = setTimeout(() => {
-      void performSave(id);
+      for (const t of due) void performSave(t.id);
     }, AUTO_SAVE_DEBOUNCE_MS);
     return () => clearTimeout(handle);
     // performSave reads latest state via refs; intentionally not in deps.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeId, items, autoSave, savingById]);
+  }, [items, autoSave, savingById]);
 
   function updateActiveItemText(next: string) {
     const id = activeIdRef.current;
