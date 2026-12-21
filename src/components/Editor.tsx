@@ -13,8 +13,15 @@ import {
   type StateEffect,
 } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers } from "@codemirror/view";
-import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import {
+  defaultKeymap,
+  history,
+  historyKeymap,
+  indentWithTab,
+} from "@codemirror/commands";
+import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
+import { languages as codeLanguages } from "@codemirror/language-data";
 import { json, jsonLanguage, jsonParseLinter } from "@codemirror/lang-json";
 import { yaml, yamlLanguage } from "@codemirror/lang-yaml";
 import { xml, xmlLanguage } from "@codemirror/lang-xml";
@@ -39,6 +46,7 @@ import {
 } from "../lib/documentLanguage";
 import { runDataAction, type DataAction } from "../lib/dataActions";
 import { toggleTaskInLine } from "../lib/markdownExtensions";
+import { linkForPaste } from "../lib/pasteLink";
 import { jsonTypingExtensions } from "../lib/jsonAutoEdit";
 import { xmlDiagnostics } from "../lib/xmlActions";
 import { xmlTypingExtensions } from "../lib/xmlAutoEdit";
@@ -96,6 +104,10 @@ type EditorProps = {
   onSearchResultChange?: (status: SearchStatus) => void;
   /** Fired on every scroll of the editor, user-driven or programmatic. */
   onScroll?: () => void;
+  /** Browser spell checking, for Markdown prose only. */
+  spellcheck?: boolean;
+  /** Editor text size in px. */
+  fontSize?: number;
 };
 
 function clamp01(n: number): number {
@@ -117,7 +129,6 @@ const editorTheme = EditorView.theme({
   ".cm-scroller": {
     fontFamily:
       'ui-monospace, "SF Mono", Monaco, Menlo, Consolas, "Liberation Mono", monospace',
-    fontSize: "14px",
     lineHeight: "1.6",
   },
   ".cm-content": {
@@ -216,6 +227,66 @@ const xmlHighlightStyle = HighlightStyle.define([
   },
 ]);
 
+// Markdown source: structure is shown with weight and colour rather than size,
+// so lines keep the even rhythm of a code editor. Code inside fences gets the
+// same token colours as the data languages.
+const markdownHighlightStyle = HighlightStyle.define([
+  { tag: tags.heading, fontWeight: "700", color: "var(--syntax-key)" },
+  { tag: tags.strong, fontWeight: "700" },
+  { tag: tags.emphasis, fontStyle: "italic" },
+  { tag: tags.strikethrough, textDecoration: "line-through" },
+  { tag: tags.link, color: "var(--accent)" },
+  { tag: tags.url, color: "var(--muted)", textDecoration: "underline" },
+  { tag: tags.monospace, color: "var(--syntax-string)" },
+  { tag: tags.quote, color: "var(--muted)", fontStyle: "italic" },
+  {
+    tag: [tags.processingInstruction, tags.contentSeparator, tags.labelName],
+    color: "var(--muted)",
+  },
+  { tag: tags.meta, color: "var(--muted)" },
+  // Code in fenced blocks (via @codemirror/language-data).
+  { tag: [tags.keyword, tags.operatorKeyword, tags.modifier], color: "var(--syntax-key)" },
+  { tag: [tags.string, tags.regexp, tags.special(tags.string)], color: "var(--syntax-string)" },
+  { tag: [tags.number, tags.integer, tags.float], color: "var(--syntax-number)" },
+  {
+    tag: [tags.bool, tags.null, tags.atom, tags.typeName, tags.className],
+    color: "var(--syntax-literal)",
+  },
+  { tag: [tags.comment, tags.lineComment, tags.blockComment], color: "var(--syntax-comment)", fontStyle: "italic" },
+  { tag: [tags.propertyName, tags.attributeName], color: "var(--syntax-key)" },
+]);
+
+// Brackets and double quotes pair in prose; single quotes and backticks do not
+// — one is an apostrophe far more often than a quote, and pairing backticks
+// fights typing a ``` fence.
+const markdownBrackets = markdownLanguage.data.of({
+  closeBrackets: { brackets: ["(", "[", "{", '"'] },
+});
+
+/**
+ * Pasting a URL over selected text links the text instead of replacing it —
+ * the gesture most Markdown editors share. One undo step restores the plain
+ * text. Anything else pastes normally (see linkForPaste).
+ */
+const pasteLinkOverSelection = EditorView.domEventHandlers({
+  paste(event, view) {
+    const range = view.state.selection.main;
+    if (view.state.selection.ranges.length !== 1) return false;
+    const insert = linkForPaste(
+      view.state.sliceDoc(range.from, range.to),
+      event.clipboardData?.getData("text/plain") ?? "",
+    );
+    if (insert === null) return false;
+    event.preventDefault();
+    view.dispatch({
+      changes: { from: range.from, to: range.to, insert },
+      selection: { anchor: range.from + insert.length },
+      userEvent: "input.paste",
+    });
+    return true;
+  },
+});
+
 // Which language a state was built with. Identity check against the language
 // facet, so snapshot-restored states report correctly without extra tracking.
 function stateLanguage(state: EditorState): DocumentLanguage {
@@ -231,6 +302,35 @@ function stateLanguage(state: EditorState): DocumentLanguage {
 // scroll survive. A full setState is reserved for real document swaps.
 const perLanguageConf = new Compartment();
 
+// User preferences that can change under an open document: reconfigured in
+// place, like the language, so they never cost the undo history.
+const preferenceConf = new Compartment();
+
+// One theme per size, built once: each EditorView.theme call mounts a new
+// stylesheet.
+const fontSizeThemes = new Map<number, ReturnType<typeof EditorView.theme>>();
+function fontSizeTheme(size: number) {
+  let theme = fontSizeThemes.get(size);
+  if (!theme) {
+    theme = EditorView.theme({ ".cm-scroller": { fontSize: `${size}px` } });
+    fontSizeThemes.set(size, theme);
+  }
+  return theme;
+}
+
+function preferenceExtensions(
+  lang: DocumentLanguage,
+  spellcheck: boolean,
+  fontSize: number,
+) {
+  return [
+    fontSizeTheme(fontSize),
+    EditorView.contentAttributes.of({
+      spellcheck: spellcheck && lang === "markdown" ? "true" : "false",
+    }),
+  ];
+}
+
 // jsonParseLinter flags an empty buffer ("Unexpected end of JSON input" at
 // offset 0); a brand-new empty JSON draft shouldn't open with an error.
 const jsonLinter = linter((view) =>
@@ -240,6 +340,18 @@ const jsonLinter = linter((view) =>
 const yamlLinter = linter((view) => yamlDiagnostics(view.state.doc.toString()));
 
 const xmlLinter = linter((view) => xmlDiagnostics(view.state.doc.toString()));
+
+function applyPreferencesWith(
+  view: EditorView,
+  spellcheck: boolean,
+  fontSize: number,
+): void {
+  view.dispatch({
+    effects: preferenceConf.reconfigure(
+      preferenceExtensions(stateLanguage(view.state), spellcheck, fontSize),
+    ),
+  });
+}
 
 const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
   {
@@ -251,9 +363,22 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
     searchQuery,
     onSearchResultChange,
     onScroll,
+    spellcheck = false,
+    fontSize = 14,
   },
   ref,
 ) {
+  const spellcheckRef = useRef(spellcheck);
+  const fontSizeRef = useRef(fontSize);
+  useEffect(() => {
+    spellcheckRef.current = spellcheck;
+    fontSizeRef.current = fontSize;
+  }, [spellcheck, fontSize]);
+  const applyPreferences = useCallback(
+    (view: EditorView) =>
+      applyPreferencesWith(view, spellcheckRef.current, fontSizeRef.current),
+    [],
+  );
   const containerRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
@@ -371,10 +496,16 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
         // Formatting shortcuts (Mod-b, Mod-i, …) take precedence so
         // they win over any default binding for the same chord.
         Prec.high(keymap.of([...markdownFormattingKeymap])),
+        keymap.of(closeBracketsKeymap),
         // GFM base so ~~strikethrough~~ parses as a real
         // `Strikethrough` node — toolbar toggle detection reads the
-        // parsed tree.
-        markdown({ base: markdownLanguage }),
+        // parsed tree. Fenced code is parsed in its own language, loaded
+        // on first use.
+        markdown({ base: markdownLanguage, codeLanguages }),
+        markdownBrackets,
+        closeBrackets(),
+        pasteLinkOverSelection,
+        syntaxHighlighting(markdownHighlightStyle),
       ];
     },
     [formatKeymap],
@@ -393,12 +524,18 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
         doc,
         extensions: [
           history(),
-          keymap.of([...defaultKeymap, ...historyKeymap]),
+          // Tab indents (a nested list item, a code line) rather than leaving
+          // the editor; Escape then Tab still moves focus on, as CodeMirror
+          // documents for keyboard users.
+          keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
           documentSearchExtension,
           // Shared by every language; listed before perLanguageConf so the
           // number gutter stays left of the data languages' fold gutter.
           lineNumbers(),
           perLanguageConf.of(languageExtensions(lang)),
+          preferenceConf.of(
+            preferenceExtensions(lang, spellcheckRef.current, fontSizeRef.current),
+          ),
           EditorView.lineWrapping,
           editorTheme,
           EditorView.updateListener.of((update) => {
@@ -423,6 +560,8 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
       getState: () => viewRef.current!.state,
       setState: (state) => {
         viewRef.current!.setState(state);
+        // The snapshot may predate a preference change.
+        applyPreferences(viewRef.current!);
         emitActiveFormats(viewRef.current!.state);
       },
       getScrollSnapshot: () => viewRef.current!.scrollSnapshot(),
@@ -550,7 +689,7 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
         });
       },
     }),
-    [emitActiveFormats, dispatchDataAction],
+    [emitActiveFormats, dispatchDataAction, applyPreferences],
   );
 
   useEffect(() => {
@@ -599,13 +738,23 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
       }
     } else if (stateLanguage(view.state) !== language) {
       view.dispatch({
-        effects: perLanguageConf.reconfigure(languageExtensions(language)),
+        effects: [
+          perLanguageConf.reconfigure(languageExtensions(language)),
+          preferenceConf.reconfigure(
+            preferenceExtensions(language, spellcheckRef.current, fontSizeRef.current),
+          ),
+        ],
       });
       // The reconfigure transaction changes neither doc nor selection, so the
       // update listener won't re-emit; do it here (markdown -> [] and back).
       emitActiveFormats(view.state);
     }
   }, [value, language, buildState, languageExtensions, emitActiveFormats]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (view) applyPreferences(view);
+  }, [spellcheck, fontSize, applyPreferences]);
 
   return <div ref={containerRef} className="h-full w-full" />;
 });
