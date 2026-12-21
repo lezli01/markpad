@@ -1,4 +1,9 @@
-import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import {
   isValidSearch,
   type SearchOptions,
@@ -36,7 +41,7 @@ const textButton =
   "inline-flex h-8 shrink-0 items-center rounded-md px-2.5 text-xs font-medium text-[color:var(--text)] transition-colors hover:bg-[color:var(--hover)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)] disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent";
 
 const field =
-  "flex min-w-0 flex-1 items-center gap-2 rounded-md border border-[color:var(--border)] bg-[color:var(--bg)] focus-within:ring-2 focus-within:ring-[color:var(--accent)] sm:max-w-md";
+  "flex min-w-0 flex-1 items-center gap-2 rounded-md border border-[color:var(--border)] bg-[color:var(--bg)] focus-within:ring-2 focus-within:ring-[color:var(--accent)]";
 
 function OptionToggle({
   pressed,
@@ -157,9 +162,10 @@ export default function SearchBar({
     <div
       role="search"
       aria-label="Find in document"
-      className="flex shrink-0 flex-col gap-1.5 border-b border-[color:var(--border)] bg-[color:var(--panel)] px-3 py-2 max-sm:fixed max-sm:inset-x-2 max-sm:top-14 max-sm:z-30 max-sm:rounded-lg max-sm:border max-sm:shadow-lg"
+      // One grid for both rows, so the find and replace fields share a column
+      // whatever sits beside each of them.
+      className="grid shrink-0 grid-cols-[auto_minmax(0,28rem)_auto] items-center justify-end gap-x-2 gap-y-1.5 border-b border-[color:var(--border)] bg-[color:var(--panel)] px-3 py-2 max-sm:fixed max-sm:inset-x-2 max-sm:top-14 max-sm:z-30 max-sm:rounded-lg max-sm:border max-sm:shadow-lg"
     >
-    <div className="flex items-center justify-end gap-2">
       <button
         type="button"
         className={iconButton}
@@ -205,7 +211,9 @@ export default function SearchBar({
             label="Whole word"
             onToggle={() => toggle("wholeWord")}
           >
-            <span className="underline decoration-1 underline-offset-2">ab</span>
+            <span className="underline decoration-1 underline-offset-2">
+              ab
+            </span>
           </OptionToggle>
           <OptionToggle
             pressed={options.regexp}
@@ -216,91 +224,99 @@ export default function SearchBar({
           </OptionToggle>
         </span>
       </label>
-      <span
-        role="status"
-        aria-live="polite"
-        className="min-w-20 text-right text-xs tabular-nums text-[color:var(--muted)]"
-      >
-        {statusText}
-      </span>
-      <div className="flex items-center gap-0.5" role="group" aria-label="Match navigation">
-        <button
-          type="button"
-          className={iconButton}
-          disabled={!hasMatches}
-          aria-label="Previous match"
-          title="Previous match (Shift+Enter)"
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={onPrevious}
+      <div className="flex items-center gap-2">
+        <span
+          role="status"
+          aria-live="polite"
+          className="min-w-20 text-right text-xs tabular-nums text-[color:var(--muted)]"
         >
-          <span aria-hidden="true">↑</span>
-        </button>
-        <button
-          type="button"
-          className={iconButton}
-          disabled={!hasMatches}
-          aria-label="Next match"
-          title="Next match (Enter)"
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={onNext}
+          {statusText}
+        </span>
+        <div
+          className="flex items-center gap-0.5"
+          role="group"
+          aria-label="Match navigation"
         >
-          <span aria-hidden="true">↓</span>
-        </button>
-        <button
-          type="button"
-          className={iconButton}
-          aria-label="Close search"
-          title="Close search (Escape)"
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={onClose}
-        >
-          <span className="text-lg leading-none" aria-hidden="true">
-            ×
-          </span>
-        </button>
-      </div>
-    </div>
-    {replaceOpen && (
-      <div className="flex items-center justify-end gap-2 pl-10">
-        <label className={field}>
-          <span className="sr-only">Replace with</span>
-          <input
-            ref={replaceRef}
-            type="text"
-            value={replaceText}
-            onChange={(event) => onReplaceTextChange(event.target.value)}
-            onKeyDown={handleReplaceKeyDown}
-            autoComplete="off"
-            spellCheck={false}
-            placeholder={canReplace ? "Replace with" : "Show the editor to replace"}
-            disabled={!canReplace}
-            className="min-w-0 flex-1 bg-transparent px-2 py-1.5 text-sm text-[color:var(--text)] outline-none placeholder:text-[color:var(--muted)] disabled:cursor-not-allowed"
-          />
-        </label>
-        <div className="flex min-w-[calc(5rem+6.5rem)] items-center justify-end gap-1">
           <button
             type="button"
-            className={textButton}
-            disabled={!canReplace || !hasMatches}
-            title="Replace (Enter)"
+            className={iconButton}
+            disabled={!hasMatches}
+            aria-label="Previous match"
+            title="Previous match (Shift+Enter)"
             onMouseDown={(event) => event.preventDefault()}
-            onClick={onReplace}
+            onClick={onPrevious}
           >
-            Replace
+            <span aria-hidden="true">↑</span>
           </button>
           <button
             type="button"
-            className={textButton}
-            disabled={!canReplace || !hasMatches}
-            title={`Replace all (${modKey}+Enter)`}
+            className={iconButton}
+            disabled={!hasMatches}
+            aria-label="Next match"
+            title="Next match (Enter)"
             onMouseDown={(event) => event.preventDefault()}
-            onClick={onReplaceAll}
+            onClick={onNext}
           >
-            Replace all
+            <span aria-hidden="true">↓</span>
+          </button>
+          <button
+            type="button"
+            className={iconButton}
+            aria-label="Close search"
+            title="Close search (Escape)"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={onClose}
+          >
+            <span className="text-lg leading-none" aria-hidden="true">
+              ×
+            </span>
           </button>
         </div>
       </div>
-    )}
+      {replaceOpen && (
+        <>
+          <label className={`${field} col-start-2`}>
+            <span className="sr-only">Replace with</span>
+            <input
+              ref={replaceRef}
+              type="text"
+              value={replaceText}
+              onChange={(event) => onReplaceTextChange(event.target.value)}
+              onKeyDown={handleReplaceKeyDown}
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={
+                canReplace ? "Replace with" : "Show the editor to replace"
+              }
+              disabled={!canReplace}
+              // Starts where the find text does, past the search icon (ml-2 + 15px + gap-2).
+              className="min-w-0 flex-1 bg-transparent py-1.5 pl-[31px] pr-2 text-sm text-[color:var(--text)] outline-none placeholder:text-[color:var(--muted)] disabled:cursor-not-allowed"
+            />
+          </label>
+          <div className="flex items-center justify-end gap-1">
+            <button
+              type="button"
+              className={textButton}
+              disabled={!canReplace || !hasMatches}
+              title="Replace (Enter)"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={onReplace}
+            >
+              Replace
+            </button>
+            <button
+              type="button"
+              className={textButton}
+              disabled={!canReplace || !hasMatches}
+              title={`Replace all (${modKey}+Enter)`}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={onReplaceAll}
+            >
+              Replace all
+            </button>
+          </div>
+        </>
+      )}
     </div>
   );
 }
