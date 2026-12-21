@@ -506,3 +506,54 @@ div.markpad-math {
   color: var(--muted);
   font-size: 0.85em;
 }
+
+/* Print / PDF: only the document, laid out by lib/exportHtml.ts, in the
+   light theme. */
+#markpad-print {
+  display: none;
+}
+
+@media print {
+  :root {
+    color-scheme: light;
+  }
+  body > *:not(#markpad-print) {
+    display: none !important;
+  }
+  html,
+  body,
+  #markpad-print {
+    height: auto;
+    overflow: visible;
+    background: #fff;
+  }
+  #markpad-print {
+    display: block;
+    --bg: #ffffff;
+    --border: #e6e8ec;
+    --text: #1a1d21;
+    --muted: #6b7280;
+    --accent: #4f46e5;
+    --code-bg: #f1f2f4;
+    --syntax-key: #1d4ed8;
+    --syntax-string: #15803d;
+    --syntax-number: #b45309;
+    --syntax-literal: #7e22ce;
+    --syntax-comment: #64748b;
+    color: var(--text);
+  }
+  #markpad-print .markpad-diagram-source {
+    display: none;
+  }
+  #markpad-print pre,
+  #markpad-print table,
+  #markpad-print img,
+  #markpad-print .markpad-diagram {
+    break-inside: avoid;
+  }
+  #markpad-print h1,
+  #markpad-print h2,
+  #markpad-print h3 {
+    break-after: avoid;
+  }
+}

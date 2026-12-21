@@ -32,7 +32,7 @@ const ALLOWED_THEMES: readonly Theme[] = ["light", "dark"];
 const ALLOWED_VIEW_MODES: readonly ViewMode[] = ["editor", "preview", "split"];
 const ALLOWED_AUTO_SAVE = ["on", "off"] as const;
 
-function resolveSystemTheme(): Theme {
+export function resolveSystemTheme(): Theme {
   try {
     if (
       typeof window !== "undefined" &&
@@ -277,5 +277,85 @@ export function setWorkspaceRoot(path: string | null): void {
     else window.localStorage.setItem(WORKSPACE_ROOT_KEY, path);
   } catch (err) {
     console.warn("Failed to persist workspace folder:", err);
+  }
+}
+
+/** The theme setting: a fixed theme, or follow the system's. */
+export type ThemeChoice = Theme | "system";
+
+export function getThemeChoice(): ThemeChoice {
+  try {
+    const stored = window.localStorage.getItem(THEME_KEY);
+    if (stored === "light" || stored === "dark") return stored;
+  } catch {
+    // fall through
+  }
+  return "system";
+}
+
+export function setThemeChoice(choice: ThemeChoice): void {
+  try {
+    if (choice === "system") window.localStorage.removeItem(THEME_KEY);
+    else setTheme(choice);
+  } catch (err) {
+    console.warn("Failed to persist theme preference:", err);
+  }
+}
+
+const ZOOM_KEY = "markpad.zoom";
+/** Zoom steps for the whole window, as in a browser. */
+export const ZOOM_LEVELS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2] as const;
+
+export function getZoom(): number {
+  try {
+    const stored = Number(window.localStorage.getItem(ZOOM_KEY));
+    if ((ZOOM_LEVELS as readonly number[]).includes(stored)) return stored;
+  } catch {
+    // fall through
+  }
+  return 1;
+}
+
+export function setZoom(level: number): void {
+  try {
+    window.localStorage.setItem(ZOOM_KEY, String(level));
+  } catch (err) {
+    console.warn("Failed to persist zoom:", err);
+  }
+}
+
+/** The next zoom step in `direction`, staying at the ends. */
+export function stepZoom(current: number, direction: 1 | -1): number {
+  const levels = ZOOM_LEVELS as readonly number[];
+  const index = levels.indexOf(current);
+  if (index === -1) return 1;
+  return levels[Math.min(levels.length - 1, Math.max(0, index + direction))];
+}
+
+const SPLIT_KEY = "markpad.splitRatio";
+export const SPLIT_MIN = 0.2;
+export const SPLIT_MAX = 0.8;
+
+/** The editor's share of the width in split view. */
+export function clampSplitRatio(ratio: number): number {
+  if (!Number.isFinite(ratio)) return 0.5;
+  return Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, ratio));
+}
+
+export function getSplitRatio(): number {
+  try {
+    const stored = window.localStorage.getItem(SPLIT_KEY);
+    if (stored !== null) return clampSplitRatio(Number(stored));
+  } catch {
+    // fall through
+  }
+  return 0.5;
+}
+
+export function setSplitRatio(ratio: number): void {
+  try {
+    window.localStorage.setItem(SPLIT_KEY, String(clampSplitRatio(ratio)));
+  } catch (err) {
+    console.warn("Failed to persist split ratio:", err);
   }
 }

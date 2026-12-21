@@ -1,5 +1,6 @@
 mod file_ops;
 mod launch_files;
+mod menu;
 mod navigation;
 mod quit;
 mod session;
@@ -24,6 +25,10 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        // Window size, position and maximized state, restored on launch.
+        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .menu(menu::build)
+        .on_menu_event(|app, event| menu::handle_event(app, event.id().as_ref()))
         .manage(launch_files::LaunchFilesState::default())
         .setup(|app| {
             navigation::create_main_window(app)?;
@@ -33,6 +38,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             restart_app,
             quit::quit_app,
+            menu::print_document,
             file_ops::rename_path,
             file_ops::trash_path,
             file_ops::save_pasted_image,

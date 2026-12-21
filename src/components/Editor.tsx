@@ -18,6 +18,9 @@ import {
   history,
   historyKeymap,
   indentWithTab,
+  redo,
+  selectAll,
+  undo,
 } from "@codemirror/commands";
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
@@ -100,6 +103,8 @@ export type EditorHandle = {
   goTo(lineNumber: number, column: number): void;
   /** Replace the selection with `text` as one undoable edit. */
   insertText(text: string): void;
+  /** Run an Edit menu command against the editor (Windows and Linux menus). */
+  runEdit(command: "undo" | "redo" | "selectAll"): void;
 };
 
 type EditorProps = {
@@ -762,6 +767,12 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
           selection: { anchor: pos },
           effects: EditorView.scrollIntoView(pos, { y: "center" }),
         });
+        view.focus();
+      },
+      runEdit: (command) => {
+        const view = viewRef.current;
+        if (!view) return;
+        ({ undo, redo, selectAll })[command](view);
         view.focus();
       },
       insertText: (text) => {

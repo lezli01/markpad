@@ -3,8 +3,16 @@ import {
   useMemo,
   useRef,
   useState,
+  type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from "react";
+import {
+  clampSplitRatio,
+  getSplitRatio,
+  setSplitRatio as persistSplitRatio,
+  SPLIT_MAX,
+  SPLIT_MIN,
+} from "../lib/preferences";
 import Editor, { type EditorHandle } from "./Editor";
 import Preview, { type PreviewHandle } from "./Preview";
 import FormatToolbar from "./FormatToolbar";
@@ -237,8 +245,45 @@ export default function Workspace({
   // The divider lives on the preview pane and only appears in split view, so a
   // single visible pane never shows a stray edge line.
   const previewDivider = isSplit
-    ? " border-t border-[color:var(--border)] md:border-t-0 md:border-l"
+    ? " border-t border-[color:var(--border)] md:border-t-0"
     : "";
+
+  // In split view the editor takes `splitRatio` of the width; the divider
+  // between the panes drags it, and a double-click evens it out again.
+  const [splitRatio, setSplitRatioState] = useState(() => getSplitRatio());
+  const layoutRef = useRef<HTMLDivElement>(null);
+  const changeSplit = useCallback((ratio: number, persist: boolean) => {
+    const next = clampSplitRatio(ratio);
+    setSplitRatioState(next);
+    if (persist) persistSplitRatio(next);
+  }, []);
+  const startSplitDrag = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      const layout = layoutRef.current;
+      if (!layout || event.button !== 0) return;
+      event.preventDefault();
+      const bounds = layout.getBoundingClientRect();
+      const handle = event.currentTarget;
+      handle.setPointerCapture(event.pointerId);
+      let latest = splitRatio;
+      const move = (e: PointerEvent) => {
+        latest = (e.clientX - bounds.left) / bounds.width;
+        changeSplit(latest, false);
+      };
+      const end = () => {
+        handle.removeEventListener("pointermove", move);
+        handle.removeEventListener("pointerup", end);
+        handle.removeEventListener("pointercancel", end);
+        changeSplit(latest, true);
+      };
+      handle.addEventListener("pointermove", move);
+      handle.addEventListener("pointerup", end);
+      handle.addEventListener("pointercancel", end);
+    },
+    [splitRatio, changeSplit],
+  );
+  const splitStyle = (share: number) =>
+    isSplit ? { flexGrow: share, flexBasis: 0 } : undefined;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -272,9 +317,10 @@ export default function Workspace({
           onClose={onCloseGoTo}
         />
       )}
-      <div className={layoutClass}>
+      <div className={layoutClass} ref={layoutRef}>
         <section
           className={`${pane}${editorHidden ? " hidden" : ""}`}
+          style={splitStyle(splitRatio)}
           aria-label="Editor"
         >
           <div className={paneHeader}>
@@ -341,8 +387,32 @@ export default function Workspace({
             />
           </div>
         </section>
+        {isSplit && (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize editor and preview"
+            aria-valuemin={SPLIT_MIN * 100}
+            aria-valuemax={SPLIT_MAX * 100}
+            aria-valuenow={Math.round(splitRatio * 100)}
+            tabIndex={0}
+            onPointerDown={startSplitDrag}
+            onDoubleClick={() => changeSplit(0.5, true)}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+                e.preventDefault();
+                changeSplit(splitRatio + (e.key === "ArrowLeft" ? -0.02 : 0.02), true);
+              }
+            }}
+            className="relative hidden w-px shrink-0 cursor-col-resize bg-[color:var(--border)] transition-colors hover:bg-[color:var(--accent)] focus:outline-none focus-visible:bg-[color:var(--accent)] md:block before:absolute before:inset-y-0 before:-left-1 before:-right-1 before:z-10 before:content-['']"
+          />
+        )}
         {previewMounted && (
-          <section className={`${pane}${previewDivider}`} aria-label="Preview">
+          <section
+            className={`${pane}${previewDivider}`}
+            style={splitStyle(1 - splitRatio)}
+            aria-label="Preview"
+          >
             <div className={paneHeader}>
               <span className={paneLabel}>Preview</span>
             </div>

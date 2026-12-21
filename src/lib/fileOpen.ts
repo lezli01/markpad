@@ -473,3 +473,17 @@ export async function subscribeToFileDrops(
     return () => {};
   }
 }
+
+/** Where to write an exported HTML page. */
+export async function pickExportPath(defaultPath: string): Promise<OpenFolderResult> {
+  try {
+    const picked = await save({
+      filters: [{ name: "Web page", extensions: ["html", "htm"] }],
+      defaultPath,
+    });
+    return picked === null ? { kind: "cancelled" } : { kind: "ok", path: picked };
+  } catch (err) {
+    console.warn("Save dialog failed:", err);
+    return { kind: "error", message: friendlyMessage(err) };
+  }
+}

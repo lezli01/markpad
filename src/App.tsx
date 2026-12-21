@@ -8,6 +8,17 @@ import {
 import { flushSync } from "react-dom";
 import { getVersion } from "@tauri-apps/api/app";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { writeHtml, readText } from "@tauri-apps/plugin-clipboard-manager";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import SettingsDialog, { type Settings } from "./components/SettingsDialog";
+import ShortcutsDialog from "./components/ShortcutsDialog";
+import { subscribeToMenu, printDocument, type MenuCommand } from "./lib/menu";
+import {
+  clipboardHtml,
+  exportHtmlDocument,
+  preparePrint,
+  printFileName,
+} from "./lib/exportHtml";
 import type { EditorState, StateEffect } from "@codemirror/state";
 import Workspace from "./components/Workspace";
 import Toolbar from "./components/Toolbar";
@@ -29,6 +40,7 @@ import {
   openTextFileByPath,
   openTextFileByPathWithStamp,
   openWorkspaceFolder,
+  pickExportPath,
   pickSavePath,
   renamePath,
   savePastedImage,
@@ -106,16 +118,24 @@ import {
   getEditorFontSize,
   getRemoteImages,
   getSpellcheck,
+  getThemeChoice,
+  getZoom,
+  resolveSystemTheme,
+  setEditorFontSize as persistEditorFontSize,
+  setRemoteImages as persistRemoteImages,
+  setSpellcheck as persistSpellcheck,
+  setThemeChoice as persistThemeChoice,
+  setZoom as persistZoom,
+  stepZoom,
+  type ThemeChoice,
   getWorkspaceRoot,
   setWorkspaceRoot as persistWorkspaceRoot,
   getSidebarCollapsed,
   getSidebarWidth,
-  getTheme,
   getViewMode,
   setAutoSave as persistAutoSave,
   setSidebarCollapsed as persistSidebarCollapsed,
   setSidebarWidth as persistSidebarWidth,
-  setTheme as persistTheme,
   setViewMode as persistViewMode,
   SIDEBAR_MAX_WIDTH,
   SIDEBAR_MIN_WIDTH,
@@ -298,6 +318,8 @@ function EmptyState({ modKey }: { modKey: string }) {
   );
 }
 
+const ISSUES_URL = "https://github.com/lezli01/markpad/issues";
+
 const isMacPlatform =
   typeof navigator !== "undefined" &&
   /mac/i.test(navigator.platform || navigator.userAgent || "");
@@ -313,11 +335,20 @@ function App() {
 
   const [error, setError] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>(() => getViewMode());
-  const [theme, setThemeState] = useState<Theme>(() => getTheme());
+  const [themeChoice, setThemeChoiceState] = useState<ThemeChoice>(() =>
+    getThemeChoice(),
+  );
+  const [systemTheme, setSystemTheme] = useState<Theme>(() => resolveSystemTheme());
+  const theme: Theme = themeChoice === "system" ? systemTheme : themeChoice;
   const [autoSave, setAutoSaveState] = useState<boolean>(() => getAutoSave());
-  const [remoteImages] = useState<boolean>(() => getRemoteImages());
-  const [spellcheck] = useState<boolean>(() => getSpellcheck());
-  const [editorFontSize] = useState<number>(() => getEditorFontSize());
+  const [remoteImages, setRemoteImagesState] = useState<boolean>(() => getRemoteImages());
+  const [spellcheck, setSpellcheckState] = useState<boolean>(() => getSpellcheck());
+  const [editorFontSize, setEditorFontSizeState] = useState<number>(() =>
+    getEditorFontSize(),
+  );
+  const [zoom, setZoomState] = useState<number>(() => getZoom());
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [goToOpen, setGoToOpen] = useState(false);
   const [goToFocusRequest, setGoToFocusRequest] = useState(0);
   const [sidebarWidth, setSidebarWidth] = useState<number>(() =>
@@ -835,6 +866,28 @@ function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
+
+  // "System" follows the OS appearance as it changes.
+  useEffect(() => {
+    if (themeChoice !== "system") return;
+    const query = window.matchMedia?.("(prefers-color-scheme: dark)");
+    if (!query) return;
+    const update = () => setSystemTheme(query.matches ? "dark" : "light");
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, [themeChoice]);
+
+  // Zoom scales the whole window, as in a browser.
+  useEffect(() => {
+    try {
+      getCurrentWebview()
+        .setZoom(zoom)
+        .catch(() => {});
+    } catch {
+      // Not running in Tauri.
+    }
+  }, [zoom]);
 
   // --- Auto-save (files with a path only; never auto-Save-As an untitled draft). ---
   // Every file with unsaved edits is covered, not just the active one: switching
@@ -1780,9 +1833,186 @@ function App() {
   }
 
   function handleToggleTheme() {
-    const next: Theme = theme === "light" ? "dark" : "light";
-    setThemeState(next);
-    persistTheme(next);
+    handleSettingChange("theme", theme === "light" ? "dark" : "light");
+  }
+
+  const settings: Settings = {
+    theme: themeChoice,
+    autoSave,
+    spellcheck,
+    fontSize: editorFontSize,
+    zoom,
+    remoteImages,
+    updateCheck: updates.autoCheck,
+  };
+
+  function handleSettingChange<K extends keyof Settings>(key: K, value: Settings[K]) {
+    const v = value as never;
+    switch (key) {
+      case "theme":
+        setThemeChoiceState(v);
+        persistThemeChoice(v);
+        break;
+      case "autoSave":
+        handleToggleAutoSave(v);
+        break;
+      case "spellcheck":
+        setSpellcheckState(v);
+        persistSpellcheck(v);
+        break;
+      case "fontSize":
+        setEditorFontSizeState(v);
+        persistEditorFontSize(v);
+        break;
+      case "zoom":
+        setZoomState(v);
+        persistZoom(v);
+        break;
+      case "remoteImages":
+        setRemoteImagesState(v);
+        persistRemoteImages(v);
+        break;
+      case "updateCheck":
+        updates.setAutoCheck(v);
+        break;
+    }
+  }
+
+  function handleZoom(direction: 1 | -1 | 0) {
+    handleSettingChange("zoom", direction === 0 ? 1 : stepZoom(zoom, direction));
+  }
+
+  // --- Export, copy as HTML, print. Markdown only. ---
+  function exportSource() {
+    const item = activeItem;
+    if (!item || !item.loaded) return null;
+    if (!activeIsMarkdown) {
+      setError("Export works for Markdown documents.");
+      return null;
+    }
+    return {
+      item,
+      target: { documentPath: item.path, allowRemoteImages: remoteImages },
+    };
+  }
+
+  async function handleExportHtml() {
+    const source = exportSource();
+    if (!source) return;
+    const { item, target } = source;
+    const stem = printFileName(item.name);
+    const defaultPath = item.path ? joinName(dirname(item.path), `${stem}.html`) : `${stem}.html`;
+    const picked = await pickExportPath(defaultPath);
+    if (picked.kind === "error") {
+      setError(picked.message);
+      return;
+    }
+    if (picked.kind !== "ok") return;
+    const html = await exportHtmlDocument(item.text, stem, {
+      ...target,
+      exportPath: picked.path,
+    });
+    const saved = await saveTextFile(picked.path, html, DEFAULT_FORMAT);
+    if (saved.kind === "error") setError(saved.message);
+  }
+
+  async function handleCopyHtml() {
+    const source = exportSource();
+    if (!source) return;
+    try {
+      const html = await clipboardHtml(source.item.text, source.target);
+      await writeHtml(html, source.item.text);
+    } catch (err) {
+      console.warn("Copy as HTML failed:", err);
+      setError("Could not copy to the clipboard.");
+    }
+  }
+
+  async function handlePrint() {
+    const source = exportSource();
+    if (!source) return;
+    await preparePrint(source.item.text, source.target);
+    const previousTitle = document.title;
+    // The title is what the print dialog suggests as the PDF's name.
+    document.title = printFileName(source.item.name);
+    try {
+      await printDocument();
+    } catch {
+      window.print();
+    } finally {
+      document.title = previousTitle;
+    }
+  }
+
+  async function handleEditCommand(command: "undo" | "redo" | "cut" | "copy" | "paste" | "select-all") {
+    const editor = editorRef.current;
+    const inEditor =
+      editor !== null && document.activeElement?.closest(".cm-editor") !== null;
+    if (command === "cut" || command === "copy") {
+      document.execCommand(command);
+    } else if (command === "paste") {
+      try {
+        const text = await readText();
+        if (inEditor) editor.insertText(text);
+        else document.execCommand("insertText", false, text);
+      } catch {
+        // Empty clipboard or no text on it.
+      }
+    } else if (inEditor || !(document.activeElement instanceof HTMLInputElement)) {
+      editor?.runEdit(command === "select-all" ? "selectAll" : command);
+    } else {
+      document.execCommand(command === "select-all" ? "selectAll" : command);
+    }
+  }
+
+  function handleMenuCommand(command: MenuCommand) {
+    switch (command) {
+      case "new": return handleNewFile();
+      case "open": return void handleOpenFile();
+      case "open-folder":
+        void handleChooseWorkspaceRoot().then(() => {
+          setSidebarView("files");
+          setSidebarCollapsed(false);
+          persistSidebarCollapsed(false);
+        });
+        return;
+      case "reopen-closed": return void handleReopenClosed();
+      case "save": return handleSave();
+      case "save-as": return void handleSaveAs();
+      case "save-all": return void handleSaveAll();
+      case "export-html": return void handleExportHtml();
+      case "copy-html": return void handleCopyHtml();
+      case "print": return void handlePrint();
+      case "close-file": return handleCloseActive();
+      case "settings": return setSettingsOpen(true);
+      case "undo":
+      case "redo":
+      case "cut":
+      case "copy":
+      case "paste":
+      case "select-all":
+        return void handleEditCommand(command);
+      case "find": return handleOpenSearch();
+      case "replace": return handleOpenReplace();
+      case "find-in-files": return handleOpenWorkspaceSearch();
+      case "go-to-line": return handleOpenGoTo();
+      case "view-editor": return handleSetViewMode("editor");
+      case "view-split": return handleSetViewMode("split");
+      case "view-preview": return handleSetViewMode("preview");
+      case "toggle-files": return handleToggleFiles();
+      case "toggle-outline": return handleToggleOutline();
+      case "toggle-sidebar": return handleToggleSidebar();
+      case "zoom-in": return handleZoom(1);
+      case "zoom-out": return handleZoom(-1);
+      case "zoom-reset": return handleZoom(0);
+      case "toggle-theme": return handleToggleTheme();
+      case "shortcuts": return setShortcutsOpen(true);
+      case "check-updates": return updates.checkNow();
+      case "release-notes": return openReleasePage(null);
+      case "report-issue":
+        openUrl(ISSUES_URL).catch(() => {});
+        return;
+    }
   }
 
   function handleToggleAutoSave(next: boolean) {
@@ -1817,6 +2047,7 @@ function App() {
   }
 
   const handleSaveRef = useRef(handleSave);
+  const handleMenuCommandRef = useRef(handleMenuCommand);
   const handleNewFileRef = useRef(handleNewFile);
   const handleOpenFileRef = useRef(handleOpenFile);
   const handleToggleSidebarRef = useRef(handleToggleSidebar);
@@ -1849,6 +2080,7 @@ function App() {
     handleCloseActiveRef.current = handleCloseActive;
     handleCycleRef.current = handleCycle;
     handleDropRef.current = handleDrop;
+    handleMenuCommandRef.current = handleMenuCommand;
     handleToggleFilesRef.current = handleToggleFiles;
     handleOpenWorkspaceSearchRef.current = handleOpenWorkspaceSearch;
     handleToggleOutlineRef.current = handleToggleOutline;
@@ -1874,6 +2106,20 @@ function App() {
     workspaceSearchScope,
     workspaceRoot,
   ]);
+
+  // --- The native menu. ---
+  useEffect(() => {
+    let cancelled = false;
+    let unsubscribe: (() => void) | null = null;
+    void subscribeToMenu((command) => handleMenuCommandRef.current(command)).then((off) => {
+      if (cancelled) off();
+      else unsubscribe = off;
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe?.();
+    };
+  }, []);
 
   // --- Files dropped onto the window. ---
   useEffect(() => {
@@ -1999,6 +2245,35 @@ function App() {
         e.stopPropagation();
         handleToggleOutlineRef.current();
         return;
+      }
+      if (e.key === "F1" && !mod && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        handleMenuCommandRef.current("shortcuts");
+        return;
+      }
+      if (mod && !e.altKey) {
+        // By physical key, so they work on every keyboard layout.
+        const byCode: Partial<Record<string, MenuCommand>> = {
+          Digit1: "view-editor",
+          Digit2: "view-split",
+          Digit3: "view-preview",
+          Equal: "zoom-in",
+          NumpadAdd: "zoom-in",
+          Minus: "zoom-out",
+          NumpadSubtract: "zoom-out",
+          Digit0: "zoom-reset",
+          Numpad0: "zoom-reset",
+          Comma: "settings",
+          KeyP: "print",
+        };
+        const command = byCode[e.code];
+        // Shift is allowed only for zoom in (Mod+Shift+= is Mod++).
+        if (command && (!e.shiftKey || command === "zoom-in")) {
+          e.preventDefault();
+          e.stopPropagation();
+          handleMenuCommandRef.current(command);
+          return;
+        }
       }
       if (!mod || e.shiftKey || e.altKey) return;
       const key = e.key.toLowerCase();
@@ -2229,6 +2504,17 @@ function App() {
         }}
         onDiscard={handleConfirmDiscard}
         onCancel={handleConfirmCancel}
+      />
+      <SettingsDialog
+        open={settingsOpen}
+        settings={settings}
+        onChange={handleSettingChange}
+        onClose={() => setSettingsOpen(false)}
+      />
+      <ShortcutsDialog
+        open={shortcutsOpen}
+        isMac={isMacPlatform}
+        onClose={() => setShortcutsOpen(false)}
       />
       <PromptDialog
         open={renameTarget !== null}
