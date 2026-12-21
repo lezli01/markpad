@@ -98,6 +98,8 @@ export type EditorHandle = {
   toggleTask(lineNumber: number): void;
   /** Put the caret at a 1-based line and column (both clamped) and centre it. */
   goTo(lineNumber: number, column: number): void;
+  /** Replace the selection with `text` as one undoable edit. */
+  insertText(text: string): void;
 };
 
 type EditorProps = {
@@ -116,6 +118,9 @@ type EditorProps = {
   onSearchResultChange?: (status: SearchStatus) => void;
   /** Fired on every scroll of the editor, user-driven or programmatic. */
   onScroll?: () => void;
+  /** Store an image pasted into a Markdown document; resolves to the text to
+      insert (a Markdown image link), or null when nothing should be. */
+  onPasteImage?: (image: Blob) => Promise<string | null>;
   /** Caret position and selection size, for the status bar. */
   onCursorChange?: (cursor: CursorInfo) => void;
   /** Browser spell checking, for Markdown prose only. */
@@ -381,9 +386,38 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
     spellcheck = false,
     fontSize = 14,
     onCursorChange,
+    onPasteImage,
   },
   ref,
 ) {
+  const onPasteImageRef = useRef(onPasteImage);
+  useEffect(() => {
+    onPasteImageRef.current = onPasteImage;
+  }, [onPasteImage]);
+
+  // An image on the clipboard (a screenshot) is stored beside the document and
+  // linked where the caret is. The handler answers synchronously, so the
+  // insertion lands once the file is written, at the caret as it is then.
+  const pasteImage = useMemo(
+    () =>
+      EditorView.domEventHandlers({
+        paste(event, view) {
+          const handler = onPasteImageRef.current;
+          const files = [...(event.clipboardData?.files ?? [])];
+          const image = files.find((file) => file.type.startsWith("image/"));
+          if (!handler || !image) return false;
+          event.preventDefault();
+          void handler(image).then((insert) => {
+            if (insert === null || viewRef.current !== view) return;
+            view.dispatch(view.state.replaceSelection(insert), {
+              userEvent: "input.paste",
+            });
+          });
+          return true;
+        },
+      }),
+    [],
+  );
   const onCursorChangeRef = useRef(onCursorChange);
   useEffect(() => {
     onCursorChangeRef.current = onCursorChange;
@@ -537,10 +571,11 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
         markdownBrackets,
         closeBrackets(),
         pasteLinkOverSelection,
+        pasteImage,
         syntaxHighlighting(markdownHighlightStyle),
       ];
     },
-    [formatKeymap],
+    [formatKeymap, pasteImage],
   );
 
   // Build a fresh EditorState for a document. Used on mount and whenever the
@@ -726,6 +761,15 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
         view.dispatch({
           selection: { anchor: pos },
           effects: EditorView.scrollIntoView(pos, { y: "center" }),
+        });
+        view.focus();
+      },
+      insertText: (text) => {
+        const view = viewRef.current;
+        if (!view) return;
+        view.dispatch(view.state.replaceSelection(text), {
+          userEvent: "input.drop",
+          scrollIntoView: true,
         });
         view.focus();
       },

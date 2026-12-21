@@ -1,3 +1,4 @@
+mod file_ops;
 mod launch_files;
 mod navigation;
 mod quit;
@@ -32,6 +33,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             restart_app,
             quit::quit_app,
+            file_ops::rename_path,
+            file_ops::trash_path,
+            file_ops::save_pasted_image,
             launch_files::get_pending_files,
             text_file::read_text_file_by_path,
             text_file::write_text_file_by_path,

@@ -18,6 +18,7 @@ import WorkspaceSearchPanel from "./components/WorkspaceSearchPanel";
 import OutlinePanel from "./components/OutlinePanel";
 import { markdownHeadings } from "./lib/markdown";
 import ConfirmDialog from "./components/ConfirmDialog";
+import PromptDialog from "./components/PromptDialog";
 import UpdateDialog from "./components/UpdateDialog";
 import UpdatePopover from "./components/UpdatePopover";
 import type { EditorHandle } from "./components/Editor";
@@ -27,12 +28,24 @@ import {
   openTextFileByPath,
   openTextFileByPathWithStamp,
   openWorkspaceFolder,
+  pickSavePath,
+  renamePath,
+  savePastedImage,
   saveTextFile,
   saveTextFileAs,
   setWindowTitle,
   statTextFile,
   subscribeToAppFocus,
+  subscribeToFileDrops,
+  trashPath,
 } from "./lib/fileOpen";
+import {
+  dirname,
+  isImagePath,
+  joinName,
+  linkDestination,
+  relativeTo,
+} from "./lib/paths";
 import {
   acknowledgedBaseline,
   checkForExternalChange,
@@ -146,6 +159,20 @@ type ItemSnapshot = {
 };
 
 type SidebarView = "recents" | "workspaceSearch" | "outline";
+
+/** Something closed that Reopen closed (Mod+Shift+T) can bring back. A draft
+    keeps its text, as closing it may have discarded it. */
+type ClosedEntry =
+  | { kind: "file"; path: string }
+  | {
+      kind: "untitled";
+      name: string;
+      text: string;
+      format: TextFormat;
+      languageOverride: DocumentLanguage | null;
+    };
+
+const MAX_CLOSED = 20;
 
 type PendingLocation = {
   itemId: ItemId;
@@ -274,6 +301,9 @@ function App() {
   const [activeId, setActiveId] = useState<ItemId | null>(null);
   const [savingById, setSavingById] = useState<Record<ItemId, boolean>>({});
   const [pendingRemove, setPendingRemove] = useState<ItemId | null>(null);
+  const [renameTarget, setRenameTarget] = useState<ItemId | null>(null);
+  const [trashTarget, setTrashTarget] = useState<ItemId | null>(null);
+  const closedRef = useRef<ClosedEntry[]>([]);
 
   const [error, setError] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>(() => getViewMode());
@@ -490,7 +520,7 @@ function App() {
           ? result.message
           : "This file could not be opened.",
       );
-      removeItemImmediate(id);
+      removeItemImmediate(id, false);
     }
   }
 
@@ -1069,9 +1099,28 @@ function App() {
     void performSave();
   }
 
-  function removeItemsImmediate(ids: ItemId[]) {
+  /** @param remember offer the items to Reopen closed afterwards; off when the
+      file is gone (it failed to load, or was moved to the trash). */
+  function removeItemsImmediate(ids: ItemId[], remember = true) {
     if (ids.length === 0) return;
     const doomed = new Set(ids);
+    if (remember) {
+      for (const t of itemsRef.current) {
+        if (!doomed.has(t.id)) continue;
+        if (t.kind === "file" && t.path) {
+          closedRef.current.push({ kind: "file", path: t.path });
+        } else if (t.kind === "untitled" && t.text !== "") {
+          closedRef.current.push({
+            kind: "untitled",
+            name: t.name,
+            text: t.text,
+            format: t.format,
+            languageOverride: t.languageOverride,
+          });
+        }
+      }
+      closedRef.current = closedRef.current.slice(-MAX_CLOSED);
+    }
     const activeWasRemoved =
       activeIdRef.current !== null && doomed.has(activeIdRef.current);
     const displayed = sortItems(itemsRef.current);
@@ -1111,8 +1160,8 @@ function App() {
     setPendingRemove((prev) => (prev !== null && doomed.has(prev) ? null : prev));
   }
 
-  function removeItemImmediate(id: ItemId) {
-    removeItemsImmediate([id]);
+  function removeItemImmediate(id: ItemId, remember = true) {
+    removeItemsImmediate([id], remember);
   }
 
   function handleRemove(id: ItemId) {
@@ -1134,6 +1183,206 @@ function App() {
       return item != null && !hasUnsavedWork(item);
     });
     removeItemsImmediate(safe);
+  }
+
+  /**
+   * Save the active document under a new path; it then refers to that file.
+   * An untitled draft takes the ordinary first-save route.
+   */
+  async function handleSaveAs() {
+    const item = activeItem;
+    if (item === null) return;
+    if (item.kind === "untitled" || item.path === null) {
+      void performSave(item.id);
+      return;
+    }
+    const language = resolveLanguage(item.path, item.languageOverride);
+    const picked = await pickSavePath(item.path, language);
+    if (picked.kind === "cancelled") return;
+    if (picked.kind === "error") {
+      setError(picked.message);
+      return;
+    }
+    const path = picked.path;
+    if (path === item.path) {
+      void performSave(item.id);
+      return;
+    }
+    const other = itemsRef.current.find((t) => t.path === path && t.id !== item.id);
+    if (other && hasUnsavedWork(other)) {
+      setError(
+        `${other.name} is open with unsaved changes. Save or close it before saving over it.`,
+      );
+      return;
+    }
+    const current = itemsRef.current.find((t) => t.id === item.id);
+    if (!current) return;
+    const outbound = current.text;
+    const outboundFormat = current.format;
+    setSavingById((prev) => ({ ...prev, [item.id]: true }));
+    const result = await saveTextFile(path, outbound, outboundFormat);
+    setSavingById((prev) => ({ ...prev, [item.id]: false }));
+    if (result.kind === "error") {
+      setError(`Could not save ${basename(path)}: ${result.message}`);
+      return;
+    }
+    // The file now on disk at that path is this document; an older clean item
+    // for it would only show stale content.
+    if (other) removeItemImmediate(other.id, false);
+    setItems((list) =>
+      list.map((t) =>
+        t.id === item.id
+          ? {
+              ...t,
+              path,
+              name: basename(path),
+              savedText: outbound,
+              savedFormat: outboundFormat,
+              languageOverride: hasLanguageExtension(path) ? null : t.languageOverride,
+              diskBaseline: null,
+              external: null,
+            }
+          : t,
+      ),
+    );
+    setError(null);
+  }
+
+  /** Save every file with unsaved edits. Untitled drafts are left alone: each
+      would open a dialog. */
+  async function handleSaveAll() {
+    const due = itemsRef.current.filter(
+      (t) => t.kind === "file" && t.path !== null && t.loaded && hasUnsavedWork(t),
+    );
+    for (const t of due) await performSave(t.id);
+  }
+
+  async function handleRenameConfirm(newName: string) {
+    const id = renameTarget;
+    setRenameTarget(null);
+    const item = itemsRef.current.find((t) => t.id === id);
+    if (!item || newName === item.name) return;
+    if (/[\\/]/.test(newName)) {
+      setError("A file name cannot contain / or \\.");
+      return;
+    }
+    if (item.kind === "untitled" || item.path === null) {
+      setItems((list) => list.map((t) => (t.id === item.id ? { ...t, name: newName } : t)));
+      return;
+    }
+    const path = joinName(dirname(item.path), newName);
+    const result = await renamePath(item.path, path);
+    if (result.kind === "error") {
+      setError(`Could not rename ${item.name}: ${result.message}`);
+      return;
+    }
+    setItems((list) =>
+      list.map((t) =>
+        t.id === item.id
+          ? { ...t, path, name: newName, diskBaseline: null, external: null }
+          : t,
+      ),
+    );
+    setError(null);
+  }
+
+  async function handleTrashConfirm() {
+    const id = trashTarget;
+    setTrashTarget(null);
+    const item = itemsRef.current.find((t) => t.id === id);
+    if (!item || item.path === null) return;
+    const result = await trashPath(item.path);
+    if (result.kind === "error") {
+      setError(result.message);
+      return;
+    }
+    removeItemImmediate(item.id, false);
+    setError(null);
+  }
+
+  async function handleReopenClosed() {
+    const entry = closedRef.current.pop();
+    if (!entry) return;
+    if (entry.kind === "file") {
+      const stat = await statTextFile(entry.path);
+      if (stat.kind !== "ok") {
+        setError(`Could not reopen ${basename(entry.path)}: it no longer exists.`);
+        return;
+      }
+      await openPaths([entry.path]);
+      return;
+    }
+    detachActive();
+    const id = nextItemId();
+    const restored: RecentItem = {
+      id,
+      kind: "untitled",
+      path: null,
+      name: itemsRef.current.some((t) => t.name === entry.name)
+        ? makeUntitledLabel(itemsRef.current)
+        : entry.name,
+      loaded: true,
+      text: entry.text,
+      savedText: "",
+      format: entry.format,
+      savedFormat: entry.format,
+      lastActive: nextActive(),
+      languageOverride: entry.languageOverride,
+      diskBaseline: null,
+      external: null,
+    };
+    const prevActive = activeIdRef.current;
+    setItems((prev) => capList([...prev, restored], id, prevActive));
+    setActiveId(id);
+    activeIdRef.current = id;
+  }
+
+  function handleCloseActive() {
+    if (activeIdRef.current !== null) handleRemove(activeIdRef.current);
+  }
+
+  /** Move through the recents list in display order, wrapping around. */
+  function handleCycle(step: 1 | -1) {
+    const displayed = sortItems(itemsRef.current);
+    if (displayed.length < 2) return;
+    const index = displayed.findIndex((t) => t.id === activeIdRef.current);
+    const next = displayed[(index + step + displayed.length) % displayed.length];
+    void activateItem(next.id);
+  }
+
+  /** Files dropped on the window: images are linked into the Markdown being
+      edited, everything else is opened. */
+  async function handleDrop(paths: string[]) {
+    const item = itemsRef.current.find((t) => t.id === activeIdRef.current);
+    const markdownTarget =
+      item != null &&
+      resolveLanguage(item.path, item.languageOverride) === "markdown" &&
+      !(viewMode === "preview");
+    const images = markdownTarget ? paths.filter(isImagePath) : [];
+    const others = paths.filter((p) => !images.includes(p));
+    if (images.length > 0 && item) {
+      const links = images.map((p) => {
+        const relative = item.path ? relativeTo(item.path, p) : null;
+        const alt = basename(p).replace(/\.[^.]+$/, "");
+        return `![${alt}](${linkDestination(relative ?? p)})`;
+      });
+      editorRef.current?.insertText(links.join("\n"));
+    }
+    if (others.length > 0) await openPaths(others);
+  }
+
+  async function handlePasteImage(image: Blob): Promise<string | null> {
+    const item = itemsRef.current.find((t) => t.id === activeIdRef.current);
+    if (!item?.path) {
+      setError("Save this document first: pasted images are stored next to it.");
+      return null;
+    }
+    const result = await savePastedImage(item.path, image);
+    if (result.kind === "error") {
+      setError(result.message);
+      return null;
+    }
+    return `![](${linkDestination(result.path)})`;
   }
 
   async function handleConfirmSave() {
@@ -1477,6 +1726,12 @@ function App() {
   const handleOpenSearchRef = useRef(handleOpenSearch);
   const handleOpenReplaceRef = useRef(handleOpenReplace);
   const handleOpenGoToRef = useRef(handleOpenGoTo);
+  const handleSaveAsRef = useRef(handleSaveAs);
+  const handleSaveAllRef = useRef(handleSaveAll);
+  const handleReopenClosedRef = useRef(handleReopenClosed);
+  const handleCloseActiveRef = useRef(handleCloseActive);
+  const handleCycleRef = useRef(handleCycle);
+  const handleDropRef = useRef(handleDrop);
   const handleOpenWorkspaceSearchRef = useRef(handleOpenWorkspaceSearch);
   const handleToggleOutlineRef = useRef(handleToggleOutline);
   const handleCloseSearchRef = useRef(handleCloseSearch);
@@ -1490,11 +1745,34 @@ function App() {
     handleOpenSearchRef.current = handleOpenSearch;
     handleOpenReplaceRef.current = handleOpenReplace;
     handleOpenGoToRef.current = handleOpenGoTo;
+    handleSaveAsRef.current = handleSaveAs;
+    handleSaveAllRef.current = handleSaveAll;
+    handleReopenClosedRef.current = handleReopenClosed;
+    handleCloseActiveRef.current = handleCloseActive;
+    handleCycleRef.current = handleCycle;
+    handleDropRef.current = handleDrop;
     handleOpenWorkspaceSearchRef.current = handleOpenWorkspaceSearch;
     handleToggleOutlineRef.current = handleToggleOutline;
     handleCloseSearchRef.current = handleCloseSearch;
     checkAgainstDiskRef.current = checkOpenFilesAgainstDisk;
   });
+
+  // --- Files dropped onto the window. ---
+  useEffect(() => {
+    let cancelled = false;
+    let unsubscribe: (() => void) | null = null;
+    void (async () => {
+      const off = await subscribeToFileDrops((paths) => {
+        void handleDropRef.current(paths);
+      });
+      if (cancelled) off();
+      else unsubscribe = off;
+    })();
+    return () => {
+      cancelled = true;
+      unsubscribe?.();
+    };
+  }, []);
 
   // --- Quitting: write the session one last time, so edits made in the last
   // moments before closing (inside the debounce) are not lost. ---
@@ -1560,7 +1838,38 @@ function App() {
         handleOpenGoToRef.current();
         return;
       }
+      // Ctrl+Tab / Ctrl+PageDown and their reverses move between documents
+      // (Ctrl on every platform, as browsers and editors do).
+      if (e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.key === "Tab" || e.key === "PageDown" || e.key === "PageUp") {
+          e.preventDefault();
+          e.stopPropagation();
+          const back = e.key === "PageUp" || (e.key === "Tab" && e.shiftKey);
+          handleCycleRef.current(back ? -1 : 1);
+          return;
+        }
+      }
       const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.shiftKey && !e.altKey && e.code === "KeyS") {
+        e.preventDefault();
+        void handleSaveAsRef.current();
+        return;
+      }
+      if (mod && e.altKey && !e.shiftKey && e.code === "KeyS") {
+        e.preventDefault();
+        void handleSaveAllRef.current();
+        return;
+      }
+      if (mod && e.shiftKey && !e.altKey && e.code === "KeyT") {
+        e.preventDefault();
+        void handleReopenClosedRef.current();
+        return;
+      }
+      if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "w") {
+        e.preventDefault();
+        handleCloseActiveRef.current();
+        return;
+      }
       if (mod && e.shiftKey && !e.altKey && e.key.toLowerCase() === "o") {
         e.preventDefault();
         e.stopPropagation();
@@ -1602,6 +1911,13 @@ function App() {
   const pendingRemoveItem =
     items.find((t) => t.id === pendingRemove) ?? null;
   const pendingRemoveName = pendingRemoveItem?.name ?? "Untitled";
+  const renameItem = items.find((t) => t.id === renameTarget) ?? null;
+  const renameStemLength = renameItem
+    ? renameItem.name.lastIndexOf(".") > 0
+      ? renameItem.name.lastIndexOf(".")
+      : renameItem.name.length
+    : 0;
+  const trashItem = items.find((t) => t.id === trashTarget) ?? null;
 
   const modKey = isMacPlatform ? "⌘" : "Ctrl";
 
@@ -1620,6 +1936,8 @@ function App() {
                 onActivate={(id) => void activateItem(id)}
                 onRemove={handleRemove}
                 onRemoveMany={handleRemoveMany}
+                onRename={setRenameTarget}
+                onTrash={setTrashTarget}
               />
             ) : sidebarView === "outline" ? (
               <OutlinePanel
@@ -1754,6 +2072,7 @@ function App() {
               onCloseGoTo={() => setGoToOpen(false)}
               spellcheck={spellcheck}
               fontSize={editorFontSize}
+              onPasteImage={handlePasteImage}
               allowRemoteImages={remoteImages}
               editorRef={editorRef}
               previewRef={previewRef}
@@ -1770,6 +2089,28 @@ function App() {
         }}
         onDiscard={handleConfirmDiscard}
         onCancel={handleConfirmCancel}
+      />
+      <PromptDialog
+        open={renameTarget !== null}
+        title="Rename"
+        initialValue={renameItem?.name ?? ""}
+        selectUpTo={renameStemLength}
+        confirmLabel="Rename"
+        onConfirm={(value) => void handleRenameConfirm(value)}
+        onCancel={() => setRenameTarget(null)}
+      />
+      <PromptDialog
+        open={trashTarget !== null}
+        title={`Move ${trashItem?.name ?? "this file"} to the trash?`}
+        message={
+          trashItem && hasUnsavedWork(trashItem)
+            ? "Its unsaved changes will be lost. You can restore the file itself from the trash."
+            : "You can restore it from the trash."
+        }
+        confirmLabel="Move to trash"
+        destructive
+        onConfirm={() => void handleTrashConfirm()}
+        onCancel={() => setTrashTarget(null)}
       />
       <UpdateDialog
         version={updates.offeredVersion}

@@ -68,6 +68,7 @@ type WorkspaceProps = {
   onCloseGoTo: () => void;
   spellcheck: boolean;
   fontSize: number;
+  onPasteImage: (image: Blob) => Promise<string | null>;
   /** Whether the preview fetches images from the web. */
   allowRemoteImages: boolean;
   /** Ref objects (not callback refs): scroll sync reads both handles here. */
@@ -140,6 +141,7 @@ export default function Workspace({
   onCloseGoTo,
   spellcheck,
   fontSize,
+  onPasteImage,
   allowRemoteImages,
   editorRef,
   previewRef,
@@ -335,6 +337,7 @@ export default function Workspace({
               onCursorChange={setCursor}
               spellcheck={spellcheck}
               fontSize={fontSize}
+              onPasteImage={onPasteImage}
             />
           </div>
         </section>

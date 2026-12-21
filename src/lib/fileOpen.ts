@@ -367,3 +367,109 @@ export async function setWindowTitle(fileName: string | null): Promise<void> {
     console.warn("Failed to set window title:", err);
   }
 }
+
+/**
+ * Ask where to save a copy of a document, without writing anything. Used by
+ * Save As for documents that already have a path, so the caller can check the
+ * choice (another open document may already own it) before writing.
+ */
+export async function pickSavePath(
+  defaultPath: string,
+  language: DocumentLanguage,
+): Promise<OpenFolderResult> {
+  try {
+    const picked = await save({
+      filters: [...SAVE_FILTERS[language]],
+      defaultPath,
+    });
+    return picked === null ? { kind: "cancelled" } : { kind: "ok", path: picked };
+  } catch (err) {
+    console.warn("Save dialog failed:", err);
+    return { kind: "error", message: friendlyMessage(err) };
+  }
+}
+
+export async function renamePath(from: string, to: string): Promise<SaveResult> {
+  try {
+    await invoke<void>("rename_path", { from, to });
+    return { kind: "ok" };
+  } catch (err) {
+    console.warn("Failed to rename:", err);
+    const raw = typeof err === "string" ? err : "";
+    return {
+      kind: "error",
+      message: raw.includes("already exists") ? raw : friendlyMessage(err),
+    };
+  }
+}
+
+export async function trashPath(path: string): Promise<SaveResult> {
+  try {
+    await invoke<void>("trash_path", { path });
+    return { kind: "ok" };
+  } catch (err) {
+    console.warn("Failed to move to trash:", err);
+    return {
+      kind: "error",
+      message: `Could not move ${basename(path)} to the trash.`,
+    };
+  }
+}
+
+const PASTE_EXTENSIONS: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/gif": "gif",
+  "image/webp": "webp",
+  "image/bmp": "bmp",
+};
+
+/** Whether a pasted file is an image the app can store. */
+export function isPastableImage(type: string): boolean {
+  return type in PASTE_EXTENSIONS;
+}
+
+/**
+ * Store a pasted image in an `assets` folder beside `documentPath`; resolves
+ * to the link path relative to the document.
+ */
+export async function savePastedImage(
+  documentPath: string,
+  image: Blob,
+): Promise<{ kind: "ok"; path: string } | { kind: "error"; message: string }> {
+  const ext = PASTE_EXTENSIONS[image.type];
+  if (!ext) return { kind: "error", message: "This kind of image cannot be pasted." };
+  try {
+    const bytes = new Uint8Array(await image.arrayBuffer());
+    const path = await invoke<string>("save_pasted_image", bytes, {
+      headers: {
+        "x-document-path": encodeURIComponent(documentPath),
+        "x-image-extension": ext,
+      },
+    });
+    return { kind: "ok", path };
+  } catch (err) {
+    console.warn("Failed to save pasted image:", err);
+    return { kind: "error", message: "Could not save the pasted image next to the document." };
+  }
+}
+
+/**
+ * Fire `handler` with the paths of files dropped onto the window. The webview
+ * never sees the drop itself (navigation.rs would block it anyway); Tauri
+ * reports it as an event with real file system paths.
+ */
+export async function subscribeToFileDrops(
+  handler: (paths: string[]) => void,
+): Promise<() => void> {
+  try {
+    return await getCurrentWebviewWindow().onDragDropEvent((event) => {
+      if (event.payload.type === "drop" && event.payload.paths.length > 0) {
+        handler(event.payload.paths);
+      }
+    });
+  } catch (err) {
+    console.warn("Failed to subscribe to file drops:", err);
+    return () => {};
+  }
+}
