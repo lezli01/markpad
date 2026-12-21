@@ -1,5 +1,6 @@
 mod launch_files;
 mod navigation;
+mod quit;
 mod session;
 mod text_file;
 mod workspace_search;
@@ -30,6 +31,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             restart_app,
+            quit::quit_app,
             launch_files::get_pending_files,
             text_file::read_text_file_by_path,
             text_file::write_text_file_by_path,
@@ -40,10 +42,26 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
-        .run(|_app, _event| {
+        .run(|app, event| match event {
             #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Opened { urls } = _event {
-                launch_files::handle_opened_urls(_app, urls);
+            tauri::RunEvent::Opened { urls } => {
+                launch_files::handle_opened_urls(app, urls);
             }
+            tauri::RunEvent::WindowEvent {
+                event: tauri::WindowEvent::CloseRequested { api, .. },
+                ..
+            } => {
+                api.prevent_close();
+                quit::request_quit(app);
+            }
+            // `None` is an exit the user asked for (Cmd+Q, the last window
+            // closing); programmatic exits carry a code and are let through.
+            tauri::RunEvent::ExitRequested {
+                code: None, api, ..
+            } => {
+                api.prevent_exit();
+                quit::request_quit(app);
+            }
+            _ => {}
         });
 }

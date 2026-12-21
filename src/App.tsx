@@ -42,6 +42,7 @@ import {
   type ExternalChange,
 } from "./lib/externalChange";
 import { getPendingFiles, subscribeToOpenFiles } from "./lib/launchFiles";
+import { subscribeToQuit } from "./lib/quit";
 import {
   loadSession,
   saveSession,
@@ -1412,6 +1413,24 @@ function App() {
     handleCloseSearchRef.current = handleCloseSearch;
     checkAgainstDiskRef.current = checkOpenFilesAgainstDisk;
   });
+
+  // --- Quitting: write the session one last time, so edits made in the last
+  // moments before closing (inside the debounce) are not lost. ---
+  useEffect(() => {
+    let cancelled = false;
+    let unsubscribe: (() => void) | null = null;
+    void (async () => {
+      const off = await subscribeToQuit(() =>
+        writeSession(buildSessionRecord(itemsRef.current, activeIdRef.current)),
+      );
+      if (cancelled) off();
+      else unsubscribe = off;
+    })();
+    return () => {
+      cancelled = true;
+      unsubscribe?.();
+    };
+  }, []);
 
   // --- Coming back to the window: compare the open buffers with disk. ---
   useEffect(() => {
