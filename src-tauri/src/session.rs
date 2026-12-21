@@ -41,6 +41,12 @@ pub struct SessionItem {
     /// version loads unchanged. Defaults keep pre-JSON-support records loadable.
     #[serde(default)]
     pub language: Option<String>,
+    /// Encoding / BOM / line endings of a retained buffer and of its saved
+    /// baseline. Opaque here, validated by the frontend (asTextFormat).
+    #[serde(default)]
+    pub format: Option<serde_json::Value>,
+    #[serde(default)]
+    pub saved_format: Option<serde_json::Value>,
 }
 
 // --- v1 (legacy) shape, kept only to migrate old session files. ---
@@ -87,6 +93,8 @@ fn migrate_v1(v1: SessionRecordV1) -> SessionRecord {
             text: None,
             saved_text: None,
             language: None,
+            format: None,
+            saved_format: None,
         })
         .collect();
     SessionRecord {

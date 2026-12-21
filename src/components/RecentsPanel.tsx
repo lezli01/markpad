@@ -28,6 +28,9 @@ type RecentsPanelProps = {
   onRemove(id: string): void;
   /** Closes a batch of items at once; ids are always free of unsaved work. */
   onRemoveMany(ids: string[]): void;
+  onRename(id: string): void;
+  /** Move the item's file to the trash (file items only). */
+  onTrash(id: string): void;
 };
 
 const header =
@@ -122,6 +125,8 @@ export default function RecentsPanel({
   onActivate,
   onRemove,
   onRemoveMany,
+  onRename,
+  onTrash,
 }: RecentsPanelProps) {
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -348,6 +353,33 @@ export default function RecentsPanel({
                 }}
               >
                 Reveal in file manager
+              </button>
+            )}
+            <div className={menuDivider} aria-hidden="true" />
+            <button
+              type="button"
+              role="menuitem"
+              className={menuItem}
+              onClick={() => {
+                const id = menu.id;
+                setMenu(null);
+                onRename(id);
+              }}
+            >
+              Rename…
+            </button>
+            {targetPath && (
+              <button
+                type="button"
+                role="menuitem"
+                className={menuItem}
+                onClick={() => {
+                  const id = menu.id;
+                  setMenu(null);
+                  onTrash(id);
+                }}
+              >
+                Move to trash…
               </button>
             )}
             <div className={menuDivider} aria-hidden="true" />

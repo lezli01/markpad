@@ -70,3 +70,22 @@ describe("findPreviewMatches", () => {
     expect(findPreviewMatches(container, "flowchart")).toHaveLength(1);
   });
 });
+
+describe("findPreviewMatches options", () => {
+  function container(html: string): HTMLElement {
+    const div = document.createElement("div");
+    div.innerHTML = html;
+    return div;
+  }
+  const base = { matchCase: false, wholeWord: false, regexp: false };
+
+  it("matches case, whole words and regular expressions", () => {
+    const el = container("<p>Cat cat category</p>");
+    expect(findPreviewMatches(el, "cat", base)).toHaveLength(3);
+    expect(findPreviewMatches(el, "cat", { ...base, matchCase: true })).toHaveLength(2);
+    expect(findPreviewMatches(el, "cat", { ...base, wholeWord: true })).toHaveLength(2);
+    expect(findPreviewMatches(el, "c\\w+y", { ...base, regexp: true })).toHaveLength(1);
+    expect(findPreviewMatches(el, "(", { ...base, regexp: true })).toHaveLength(0);
+    expect(findPreviewMatches(el, "x*", { ...base, regexp: true })).toHaveLength(0);
+  });
+});

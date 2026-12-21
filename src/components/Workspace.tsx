@@ -1,14 +1,27 @@
 import {
   useCallback,
+  useMemo,
   useRef,
   useState,
+  type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from "react";
+import {
+  clampSplitRatio,
+  getSplitRatio,
+  setSplitRatio as persistSplitRatio,
+  SPLIT_MAX,
+  SPLIT_MIN,
+} from "../lib/preferences";
 import Editor, { type EditorHandle } from "./Editor";
 import Preview, { type PreviewHandle } from "./Preview";
 import FormatToolbar from "./FormatToolbar";
 import DataToolbar from "./DataToolbar";
 import SearchBar from "./SearchBar";
+import GoToLineBar from "./GoToLineBar";
+import StatusBar, { type CursorInfo } from "./StatusBar";
+import type { TextFormat } from "../lib/textFormat";
+import type { GoToTarget } from "../lib/textStats";
 import type { FormatAction } from "../lib/formatActions";
 import type { DataAction } from "../lib/dataActions";
 import {
@@ -18,7 +31,7 @@ import {
   type DocumentLanguage,
 } from "../lib/documentLanguage";
 import type { Theme, ViewMode } from "../lib/preferences";
-import type { SearchStatus } from "../lib/documentSearch";
+import type { SearchOptions, SearchStatus } from "../lib/documentSearch";
 
 type WorkspaceProps = {
   text: string;
@@ -46,6 +59,26 @@ type WorkspaceProps = {
   onFindPrevious: () => void;
   onSearchResultChange: (status: SearchStatus) => void;
   onCloseSearch: () => void;
+  searchOptions: SearchOptions;
+  onSearchOptionsChange: (options: SearchOptions) => void;
+  replaceOpen: boolean;
+  onReplaceOpenChange: (open: boolean) => void;
+  replaceText: string;
+  onReplaceTextChange: (text: string) => void;
+  onReplace: () => void;
+  onReplaceAll: () => void;
+  replaceFocusRequest: number;
+  format: TextFormat;
+  onFormatChange: (format: TextFormat) => void;
+  goToOpen: boolean;
+  goToFocusRequest: number;
+  onOpenGoTo: () => void;
+  onCloseGoTo: () => void;
+  spellcheck: boolean;
+  fontSize: number;
+  onPasteImage: (image: Blob) => Promise<string | null>;
+  /** Whether the preview fetches images from the web. */
+  allowRemoteImages: boolean;
   /** Ref objects (not callback refs): scroll sync reads both handles here. */
   editorRef?: RefObject<EditorHandle | null>;
   previewRef?: RefObject<PreviewHandle | null>;
@@ -99,10 +132,46 @@ export default function Workspace({
   onFindPrevious,
   onSearchResultChange,
   onCloseSearch,
+  searchOptions,
+  onSearchOptionsChange,
+  replaceOpen,
+  onReplaceOpenChange,
+  replaceText,
+  onReplaceTextChange,
+  onReplace,
+  onReplaceAll,
+  replaceFocusRequest,
+  format,
+  onFormatChange,
+  goToOpen,
+  goToFocusRequest,
+  onOpenGoTo,
+  onCloseGoTo,
+  spellcheck,
+  fontSize,
+  onPasteImage,
+  allowRemoteImages,
   editorRef,
   previewRef,
 }: WorkspaceProps) {
   const [activeFormats, setActiveFormats] = useState<FormatAction[]>([]);
+  const [cursor, setCursor] = useState<CursorInfo | null>(null);
+  const lineCount = useMemo(() => {
+    let lines = 1;
+    for (let i = text.indexOf("\n"); i !== -1; i = text.indexOf("\n", i + 1)) lines++;
+    return lines;
+  }, [text]);
+
+  // In preview-only mode the hidden editor still moves, but the reader is
+  // looking at the preview, so that is what scrolls.
+  function handleGoTo(target: GoToTarget) {
+    onCloseGoTo();
+    if (viewMode === "preview" && !isData) {
+      previewRef?.current?.revealLine(target.line);
+    } else {
+      editorRef?.current?.goTo(target.line, target.column);
+    }
+  }
 
   // Data documents (JSON, YAML, XML) are editor-only: the markdown preview would render
   // the buffer as markdown garbage, so it is never mounted and the view mode is
@@ -176,8 +245,45 @@ export default function Workspace({
   // The divider lives on the preview pane and only appears in split view, so a
   // single visible pane never shows a stray edge line.
   const previewDivider = isSplit
-    ? " border-t border-[color:var(--border)] md:border-t-0 md:border-l"
+    ? " border-t border-[color:var(--border)] md:border-t-0"
     : "";
+
+  // In split view the editor takes `splitRatio` of the width; the divider
+  // between the panes drags it, and a double-click evens it out again.
+  const [splitRatio, setSplitRatioState] = useState(() => getSplitRatio());
+  const layoutRef = useRef<HTMLDivElement>(null);
+  const changeSplit = useCallback((ratio: number, persist: boolean) => {
+    const next = clampSplitRatio(ratio);
+    setSplitRatioState(next);
+    if (persist) persistSplitRatio(next);
+  }, []);
+  const startSplitDrag = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      const layout = layoutRef.current;
+      if (!layout || event.button !== 0) return;
+      event.preventDefault();
+      const bounds = layout.getBoundingClientRect();
+      const handle = event.currentTarget;
+      handle.setPointerCapture(event.pointerId);
+      let latest = splitRatio;
+      const move = (e: PointerEvent) => {
+        latest = (e.clientX - bounds.left) / bounds.width;
+        changeSplit(latest, false);
+      };
+      const end = () => {
+        handle.removeEventListener("pointermove", move);
+        handle.removeEventListener("pointerup", end);
+        handle.removeEventListener("pointercancel", end);
+        changeSplit(latest, true);
+      };
+      handle.addEventListener("pointermove", move);
+      handle.addEventListener("pointerup", end);
+      handle.addEventListener("pointercancel", end);
+    },
+    [splitRatio, changeSplit],
+  );
+  const splitStyle = (share: number) =>
+    isSplit ? { flexGrow: share, flexBasis: 0 } : undefined;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -191,11 +297,30 @@ export default function Workspace({
           onNext={onFindNext}
           onPrevious={onFindPrevious}
           onClose={onCloseSearch}
+          options={searchOptions}
+          onOptionsChange={onSearchOptionsChange}
+          replaceOpen={replaceOpen}
+          onReplaceOpenChange={onReplaceOpenChange}
+          replaceText={replaceText}
+          onReplaceTextChange={onReplaceTextChange}
+          canReplace={!editorHidden}
+          onReplace={onReplace}
+          onReplaceAll={onReplaceAll}
+          replaceFocusRequest={replaceFocusRequest}
         />
       )}
-      <div className={layoutClass}>
+      {goToOpen && (
+        <GoToLineBar
+          lineCount={lineCount}
+          focusRequest={goToFocusRequest}
+          onGo={handleGoTo}
+          onClose={onCloseGoTo}
+        />
+      )}
+      <div className={layoutClass} ref={layoutRef}>
         <section
           className={`${pane}${editorHidden ? " hidden" : ""}`}
+          style={splitStyle(splitRatio)}
           aria-label="Editor"
         >
           <div className={paneHeader}>
@@ -250,15 +375,44 @@ export default function Workspace({
               onActiveFormatsChange={setActiveFormats}
               onDataActionResult={onDataActionResult}
               searchQuery={searchOpen && !editorHidden ? searchQuery : ""}
+              searchOptions={searchOptions}
               onSearchResultChange={
                 searchOpen && !editorHidden ? onSearchResultChange : undefined
               }
               onScroll={handleEditorScroll}
+              onCursorChange={setCursor}
+              spellcheck={spellcheck}
+              fontSize={fontSize}
+              onPasteImage={onPasteImage}
             />
           </div>
         </section>
+        {isSplit && (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize editor and preview"
+            aria-valuemin={SPLIT_MIN * 100}
+            aria-valuemax={SPLIT_MAX * 100}
+            aria-valuenow={Math.round(splitRatio * 100)}
+            tabIndex={0}
+            onPointerDown={startSplitDrag}
+            onDoubleClick={() => changeSplit(0.5, true)}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+                e.preventDefault();
+                changeSplit(splitRatio + (e.key === "ArrowLeft" ? -0.02 : 0.02), true);
+              }
+            }}
+            className="relative hidden w-px shrink-0 cursor-col-resize bg-[color:var(--border)] transition-colors hover:bg-[color:var(--accent)] focus:outline-none focus-visible:bg-[color:var(--accent)] md:block before:absolute before:inset-y-0 before:-left-1 before:-right-1 before:z-10 before:content-['']"
+          />
+        )}
         {previewMounted && (
-          <section className={`${pane}${previewDivider}`} aria-label="Preview">
+          <section
+            className={`${pane}${previewDivider}`}
+            style={splitStyle(1 - splitRatio)}
+            aria-label="Preview"
+          >
             <div className={paneHeader}>
               <span className={paneLabel}>Preview</span>
             </div>
@@ -270,15 +424,27 @@ export default function Workspace({
                 documentPath={documentPath}
                 onOpenDocument={onOpenDocument}
                 searchQuery={searchOpen ? searchQuery : ""}
+                searchOptions={searchOptions}
                 onSearchResultChange={
                   searchOpen && editorHidden ? onSearchResultChange : undefined
                 }
                 onScroll={handlePreviewScroll}
+                allowRemoteImages={allowRemoteImages}
+                onToggleTask={(line) => editorRef?.current?.toggleTask(line)}
               />
             </div>
           </section>
         )}
       </div>
+      <StatusBar
+        text={text}
+        cursor={cursor}
+        showWords={!isData}
+        format={format}
+        onFormatChange={onFormatChange}
+        onGoToLine={onOpenGoTo}
+        modKey={modKey}
+      />
     </div>
   );
 }

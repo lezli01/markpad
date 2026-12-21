@@ -1,3 +1,4 @@
+import { DEFAULT_FORMAT } from "./textFormat";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -33,7 +34,7 @@ function deps(stat: StatResult, read: OpenResult = { kind: "cancelled" }) {
 }
 
 function onDisk(content: string): OpenResult {
-  return { kind: "ok", name: "notes.md", path: PATH, content };
+  return { kind: "ok", name: "notes.md", path: PATH, content, format: DEFAULT_FORMAT };
 }
 
 function target(diskBaseline: DiskBaseline) {

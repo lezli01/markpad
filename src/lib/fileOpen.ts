@@ -1,7 +1,7 @@
-// Single chokepoint for Tauri's dialog, fs (read AND write), and window APIs.
-// No other module in the app should import @tauri-apps/plugin-dialog,
-// @tauri-apps/plugin-fs, or @tauri-apps/api/webviewWindow — grep for those
-// module names to verify.
+// Single chokepoint for Tauri's dialog, file read/write, and window APIs.
+// No other module in the app should import @tauri-apps/plugin-dialog or
+// @tauri-apps/api/webviewWindow, or invoke the text-file commands — grep for
+// those names to verify.
 //
 // Companion chokepoints (added in Feature 007):
 //   - src/lib/session.ts        owns load_session / save_session
@@ -10,17 +10,24 @@
 // statTextFile and subscribeToAppFocus are the two primitives external-change
 // detection needs; the policy that uses them lives in src/lib/externalChange.ts.
 //
-// Note: openTextFileByPath reads via the Rust `read_text_file_by_path`
-// command rather than the fs plugin's readTextFile because programmatic paths
-// (CLI args, OS file activations, session restore) don't get the fs plugin's
-// implicit per-dialog scope grant. Reading on the Rust side sidesteps the
-// scope concern and works uniformly across all OSes.
+// Every read and write goes through the Rust `read_text_file_by_path` /
+// `write_text_file_by_path` commands rather than the fs plugin: programmatic
+// paths (CLI args, OS file activations, session restore) don't get the fs
+// plugin's implicit per-dialog scope grant, and the Rust side is where a file's
+// encoding and byte-order mark are decoded and written back (text_file.rs).
 
 import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { readTextFile } from "@tauri-apps/plugin-fs";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { DocumentLanguage } from "./documentLanguage";
+import {
+  applyLineEnding,
+  asEncoding,
+  detectLineEnding,
+  normalizeLineEndings,
+  type Encoding,
+  type TextFormat,
+} from "./textFormat";
 
 const MARKDOWN_FILTER = { name: "Markdown", extensions: ["md", "markdown"] };
 const JSON_FILTER = { name: "JSON", extensions: ["json"] };
@@ -68,7 +75,15 @@ const SAVE_FILTERS: Record<
 };
 
 export type OpenResult =
-  | { kind: "ok"; name: string; path: string; content: string }
+  | {
+      kind: "ok";
+      name: string;
+      path: string;
+      /** The text as the editor holds it: `\n` line endings, no BOM. */
+      content: string;
+      /** How to write it back so the file's bytes are preserved. */
+      format: TextFormat;
+    }
   | { kind: "cancelled" }
   | { kind: "error"; message: string };
 
@@ -98,19 +113,37 @@ function basename(path: string): string {
   return idx >= 0 ? normalized.slice(idx + 1) : normalized;
 }
 
+type DecodedText = { content: string; encoding: string; bom: boolean };
+
 /**
- * Normalize text loaded from disk so the in-memory representation matches what
- * CodeMirror produces: strip a leading UTF-8 BOM and collapse `\r\n` / lone `\r`
- * line endings to `\n`. Without this, files saved on Windows with CRLF show as
- * "modified" the instant they load (CodeMirror reports `\n`-only text but the
- * raw disk read has `\r\n`).
+ * Turn what the Rust side decoded into the editor's representation (`\n` line
+ * endings) plus the format needed to write it back unchanged. Without the
+ * normalization a CRLF file would show as "modified" the moment it loaded, as
+ * CodeMirror reports `\n`-only text.
  */
-function normalizeLoadedText(content: string): string {
-  let out = content;
-  if (out.charCodeAt(0) === 0xfeff) {
-    out = out.slice(1);
-  }
-  return out.replace(/\r\n?/g, "\n");
+function fromDecoded(decoded: DecodedText): { content: string; format: TextFormat } {
+  return {
+    content: normalizeLineEndings(decoded.content),
+    format: {
+      encoding: asEncoding(decoded.encoding) ?? "utf-8",
+      bom: decoded.bom,
+      eol: detectLineEnding(decoded.content),
+    },
+  };
+}
+
+async function readDecoded(path: string): Promise<OpenResult> {
+  const decoded = await invoke<DecodedText>("read_text_file_by_path", { path });
+  return { kind: "ok", name: basename(path), path, ...fromDecoded(decoded) };
+}
+
+async function writeEncoded(path: string, text: string, format: TextFormat): Promise<void> {
+  await invoke<void>("write_text_file_by_path", {
+    path,
+    content: applyLineEnding(text, format.eol),
+    encoding: format.encoding satisfies Encoding,
+    bom: format.bom,
+  });
 }
 
 function friendlyMessage(err: unknown): string {
@@ -134,6 +167,9 @@ function friendlyMessage(err: unknown): string {
   ) {
     return "Could not open this file: it does not appear to be a text file.";
   }
+  // Messages written for the user on the Rust side (an encoding that cannot
+  // hold a character) are passed through as they are.
+  if (raw.includes("encoding")) return raw;
   return "This file could not be accessed. It may be locked, read-only, or you may not have permission.";
 }
 
@@ -142,13 +178,7 @@ export async function openTextFileByPath(path: string): Promise<OpenResult> {
     return { kind: "error", message: "Empty path." };
   }
   try {
-    const raw = await invoke<string>("read_text_file_by_path", { path });
-    return {
-      kind: "ok",
-      name: basename(path),
-      path,
-      content: normalizeLoadedText(raw),
-    };
+    return await readDecoded(path);
   } catch (err) {
     console.warn("Failed to read file by path:", err);
     return { kind: "error", message: friendlyMessage(err) };
@@ -221,13 +251,7 @@ export async function openTextFile(): Promise<OpenResult> {
   }
 
   try {
-    const raw = await readTextFile(path);
-    return {
-      kind: "ok",
-      name: basename(path),
-      path,
-      content: normalizeLoadedText(raw),
-    };
+    return await readDecoded(path);
   } catch (err) {
     console.warn("Failed to read file:", err);
     return { kind: "error", message: friendlyMessage(err) };
@@ -260,9 +284,10 @@ export async function openWorkspaceFolder(): Promise<OpenFolderResult> {
 export async function saveTextFile(
   path: string,
   content: string,
+  format: TextFormat,
 ): Promise<SaveResult> {
   try {
-    await invoke<void>("write_text_file_by_path", { path, content });
+    await writeEncoded(path, content, format);
     return { kind: "ok" };
   } catch (err) {
     console.warn("Failed to save file:", err);
@@ -272,6 +297,7 @@ export async function saveTextFile(
 
 export async function saveTextFileAs(
   content: string,
+  format: TextFormat,
   defaultName?: string,
   language: DocumentLanguage = "markdown",
 ): Promise<SaveAsResult> {
@@ -291,7 +317,7 @@ export async function saveTextFileAs(
   }
 
   try {
-    await invoke<void>("write_text_file_by_path", { path: picked, content });
+    await writeEncoded(picked, content, format);
     return { kind: "ok", name: basename(picked), path: picked };
   } catch (err) {
     console.warn("Failed to save file:", err);
@@ -339,5 +365,125 @@ export async function setWindowTitle(fileName: string | null): Promise<void> {
     await win.setTitle(fileName ? `${fileName} — MarkPad` : "MarkPad");
   } catch (err) {
     console.warn("Failed to set window title:", err);
+  }
+}
+
+/**
+ * Ask where to save a copy of a document, without writing anything. Used by
+ * Save As for documents that already have a path, so the caller can check the
+ * choice (another open document may already own it) before writing.
+ */
+export async function pickSavePath(
+  defaultPath: string,
+  language: DocumentLanguage,
+): Promise<OpenFolderResult> {
+  try {
+    const picked = await save({
+      filters: [...SAVE_FILTERS[language]],
+      defaultPath,
+    });
+    return picked === null ? { kind: "cancelled" } : { kind: "ok", path: picked };
+  } catch (err) {
+    console.warn("Save dialog failed:", err);
+    return { kind: "error", message: friendlyMessage(err) };
+  }
+}
+
+export async function renamePath(from: string, to: string): Promise<SaveResult> {
+  try {
+    await invoke<void>("rename_path", { from, to });
+    return { kind: "ok" };
+  } catch (err) {
+    console.warn("Failed to rename:", err);
+    const raw = typeof err === "string" ? err : "";
+    return {
+      kind: "error",
+      message: raw.includes("already exists") ? raw : friendlyMessage(err),
+    };
+  }
+}
+
+export async function trashPath(path: string): Promise<SaveResult> {
+  try {
+    await invoke<void>("trash_path", { path });
+    return { kind: "ok" };
+  } catch (err) {
+    console.warn("Failed to move to trash:", err);
+    return {
+      kind: "error",
+      message: `Could not move ${basename(path)} to the trash.`,
+    };
+  }
+}
+
+const PASTE_EXTENSIONS: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/gif": "gif",
+  "image/webp": "webp",
+  "image/bmp": "bmp",
+};
+
+/** Whether a pasted file is an image the app can store. */
+export function isPastableImage(type: string): boolean {
+  return type in PASTE_EXTENSIONS;
+}
+
+/**
+ * Store a pasted image in an `assets` folder beside `documentPath`; resolves
+ * to the link path relative to the document.
+ */
+export async function savePastedImage(
+  documentPath: string,
+  image: Blob,
+): Promise<{ kind: "ok"; path: string } | { kind: "error"; message: string }> {
+  const ext = PASTE_EXTENSIONS[image.type];
+  if (!ext) return { kind: "error", message: "This kind of image cannot be pasted." };
+  try {
+    const bytes = new Uint8Array(await image.arrayBuffer());
+    const path = await invoke<string>("save_pasted_image", bytes, {
+      headers: {
+        "x-document-path": encodeURIComponent(documentPath),
+        "x-image-extension": ext,
+      },
+    });
+    return { kind: "ok", path };
+  } catch (err) {
+    console.warn("Failed to save pasted image:", err);
+    return { kind: "error", message: "Could not save the pasted image next to the document." };
+  }
+}
+
+/**
+ * Fire `handler` with the paths of files dropped onto the window. The webview
+ * never sees the drop itself (navigation.rs would block it anyway); Tauri
+ * reports it as an event with real file system paths.
+ */
+export async function subscribeToFileDrops(
+  handler: (paths: string[]) => void,
+): Promise<() => void> {
+  try {
+    return await getCurrentWebviewWindow().onDragDropEvent((event) => {
+      if (event.payload.type === "drop" && event.payload.paths.length > 0) {
+        handler(event.payload.paths);
+      }
+    });
+  } catch (err) {
+    console.warn("Failed to subscribe to file drops:", err);
+    return () => {};
+  }
+}
+
+/** Where to write an exported HTML page. */
+export async function pickExportPath(defaultPath: string): Promise<OpenFolderResult> {
+  try {
+    const picked = await save({
+      filters: [{ name: "Web page", extensions: ["html", "htm"] }],
+      defaultPath,
+    });
+    return picked === null ? { kind: "cancelled" } : { kind: "ok", path: picked };
+  } catch (err) {
+    console.warn("Save dialog failed:", err);
+    return { kind: "error", message: friendlyMessage(err) };
   }
 }

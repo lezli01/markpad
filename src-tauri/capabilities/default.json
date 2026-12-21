@@ -7,11 +7,13 @@
     "core:default",
     "opener:default",
     "dialog:default",
-    "fs:allow-read-text-file",
-    "fs:allow-write-text-file",
     "clipboard-manager:allow-write-text",
     "updater:allow-check",
     "updater:allow-download",
-    "updater:allow-install"
+    "updater:allow-install",
+    "core:window:allow-set-title",
+    "core:webview:allow-set-webview-zoom",
+    "clipboard-manager:allow-write-html",
+    "clipboard-manager:allow-read-text"
   ]
 }

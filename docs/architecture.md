@@ -17,8 +17,20 @@ file-association routing, and single-instance behavior. Session state — the
 recents list, the active document, and unsaved drafts — is owned by the Rust
 side (`src-tauri/src/session.rs`) and stored in the platform's standard
 application-data directory. User preferences (theme, view mode, auto-save,
-sidebar width/collapsed state) live in `localStorage` behind the single
-chokepoint `src/lib/preferences.ts`.
+sidebar, split, zoom, font size …) live in `localStorage` behind the single
+chokepoint `src/lib/preferences.ts`; the window's size and position are kept
+by `tauri-plugin-window-state`.
+
+Files are read and written by Rust commands, not a filesystem plugin:
+`src-tauri/src/text_file.rs` detects the encoding (UTF-8 ± BOM, UTF-16, or
+Windows-1252) and writes atomically through a temporary file, and
+`src/lib/textFormat.ts` keeps line endings, so a save changes only what was
+edited. Rename, trash and pasted images live in `file_ops.rs`.
+
+The native menu (`src-tauri/src/menu.rs`) only forwards command ids to
+`src/lib/menu.ts`; keyboard shortcuts are handled by the page on every
+platform. Quitting goes through `quit.rs`, which asks the page to write the
+session before the app exits.
 
 ## Updates
 
@@ -68,6 +80,13 @@ in-document links; DOMPurify sanitizes every render before display. Scroll sync
 between the editor and preview maps positions through source-line anchors
 (`src/lib/scrollSync.ts`) rather than pixel ratios, so tall images and long
 code blocks don't drift.
+
+GitHub-style extras (front matter, task lists, alerts, math placeholders) are
+markdown-it rules in `src/lib/markdownExtensions.ts`; code is highlighted with
+highlight.js, and math is drawn with KaTeX, loaded on first use like the
+diagram engines. Image sources go through `src/lib/previewImages.ts`, which
+turns local paths into asset-protocol URLs and can block web images. Export and
+print (`src/lib/exportHtml.ts`) render the document afresh in the light theme.
 
 Copy buttons (`src/lib/codeCopy.ts`) are added to the rendered DOM afterwards.
 Find in the preview (`src/lib/previewSearch.ts`) searches the displayed text and

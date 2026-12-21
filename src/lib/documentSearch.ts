@@ -4,6 +4,8 @@ import {
   closeSearchPanel,
   getSearchQuery,
   openSearchPanel,
+  replaceAll,
+  replaceNext,
   search,
   SearchQuery,
   setSearchQuery,
@@ -16,6 +18,40 @@ export type SearchStatus = {
 };
 
 export const EMPTY_SEARCH_STATUS: SearchStatus = { current: 0, total: 0 };
+
+/** How the find bar's text is matched; shared by the editor and the preview. */
+export type SearchOptions = {
+  matchCase: boolean;
+  wholeWord: boolean;
+  regexp: boolean;
+};
+
+export const DEFAULT_SEARCH_OPTIONS: SearchOptions = {
+  matchCase: false,
+  wholeWord: false,
+  regexp: false,
+};
+
+function queryFor(
+  searchText: string,
+  options: SearchOptions,
+  replace = "",
+): SearchQuery {
+  return new SearchQuery({
+    search: searchText,
+    caseSensitive: options.matchCase,
+    wholeWord: options.wholeWord,
+    regexp: options.regexp,
+    literal: !options.regexp,
+    replace,
+  });
+}
+
+/** Whether `searchText` is a usable pattern under `options` (a half-typed
+    regular expression is not). */
+export function isValidSearch(searchText: string, options: SearchOptions): boolean {
+  return searchText === "" || queryFor(searchText, options).valid;
+}
 
 function createHiddenSearchPanel(view: EditorView): Panel {
   const dom = view.dom.ownerDocument.createElement("div");
@@ -70,13 +106,14 @@ function selectMatch(
   return { current: index + 1, total: matches.length };
 }
 
-/** Set a literal, case-insensitive query and select the nearest match. */
+/** Set the query and select the nearest match. */
 export function setDocumentSearch(
   view: EditorView,
   searchText: string,
   selectNearest = true,
+  options: SearchOptions = DEFAULT_SEARCH_OPTIONS,
 ): SearchStatus {
-  const query = new SearchQuery({ search: searchText, literal: true });
+  const query = queryFor(searchText, options);
   if (query.valid) openSearchPanel(view);
   const matches = matchesFor(view.state, query);
 
@@ -130,6 +167,41 @@ export function moveDocumentSearch(
   return selectMatch(view, query, matches, index);
 }
 
+/**
+ * Replace the selected match (selecting the nearest one first when none is)
+ * and move on to the next. With a regular expression, `$1`… and `$&` in the
+ * replacement refer to the match's groups.
+ */
+export function replaceDocumentMatch(
+  view: EditorView,
+  replacement: string,
+): SearchStatus {
+  const current = getSearchQuery(view.state);
+  if (!current.valid) return EMPTY_SEARCH_STATUS;
+  const query = new SearchQuery({ ...current, replace: replacement });
+  view.dispatch({ effects: setSearchQuery.of(query) });
+  const matches = matchesFor(view.state, query);
+  if (selectedMatchIndex(view.state, matches) < 0) {
+    return moveDocumentSearch(view, "next");
+  }
+  replaceNext(view);
+  return getDocumentSearchStatus(view.state);
+}
+
+/** Replace every match as one undoable edit; returns how many were replaced. */
+export function replaceAllDocumentMatches(
+  view: EditorView,
+  replacement: string,
+): number {
+  const current = getSearchQuery(view.state);
+  if (!current.valid) return 0;
+  const query = new SearchQuery({ ...current, replace: replacement });
+  view.dispatch({ effects: setSearchQuery.of(query) });
+  const count = matchesFor(view.state, query).length;
+  if (count > 0) replaceAll(view);
+  return count;
+}
+
 export function getDocumentSearchStatus(state: EditorState): SearchStatus {
   const matches = matchesFor(state, getSearchQuery(state));
   return statusFor(state, matches);
@@ -154,4 +226,19 @@ export function isDocumentSearchShortcut(
     !event.altKey &&
     event.key.toLowerCase() === "f"
   );
+}
+
+/** Ctrl+H, or ⌘⌥F on macOS where ⌘H hides the app. */
+export function isReplaceShortcut(
+  event: Pick<
+    KeyboardEvent,
+    "key" | "code" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey"
+  >,
+  isMac: boolean,
+): boolean {
+  if (event.shiftKey) return false;
+  if (isMac) {
+    return event.metaKey && event.altKey && event.code === "KeyF";
+  }
+  return event.ctrlKey && !event.altKey && event.key.toLowerCase() === "h";
 }

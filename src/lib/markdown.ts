@@ -1,6 +1,11 @@
 import MarkdownIt from "markdown-it";
 import anchor from "markdown-it-anchor";
 import DOMPurify from "dompurify";
+import hljs from "highlight.js/lib/common";
+import footnote from "markdown-it-footnote";
+import deflist from "markdown-it-deflist";
+import { full as emoji } from "markdown-it-emoji";
+import { markpadExtensions } from "./markdownExtensions";
 import { resolveDiagramFormat } from "./diagrams";
 import {
   DIAGRAM_CLASS,
@@ -38,12 +43,47 @@ export function headingSlug(text: string): string {
     .replace(/^-+|-+$/g, ""); // trim leading/trailing hyphens
 }
 
+// Highlighting every code block on every keystroke is wasted work for all but
+// the block being typed in, so results are memoized by language and source.
+const HIGHLIGHT_CACHE_LIMIT = 500;
+const highlightCache = new Map<string, string>();
+
+/**
+ * Syntax-highlight a fenced block for the preview with highlight.js's common
+ * language set. Returns "" for an unknown or missing language, which tells
+ * markdown-it to escape the code itself.
+ */
+export function highlightCode(code: string, lang: string): string {
+  const language = lang.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
+  if (language === "" || !hljs.getLanguage(language)) return "";
+  const key = `${language}\u0000${code}`;
+  const cached = highlightCache.get(key);
+  if (cached !== undefined) return cached;
+  let html: string;
+  try {
+    html = hljs.highlight(code, { language, ignoreIllegals: true }).value;
+  } catch {
+    return "";
+  }
+  if (highlightCache.size >= HIGHLIGHT_CACHE_LIMIT) highlightCache.clear();
+  highlightCache.set(key, html);
+  return html;
+}
+
 const md = new MarkdownIt({
   html: true,
   linkify: true,
   typographer: true,
   breaks: false,
+  highlight: highlightCode,
 });
+
+// GitHub-flavoured extras: footnotes, definition lists, `:emoji:` shortcodes,
+// plus markpad's own front matter, task list, alert and math rules.
+md.use(footnote);
+md.use(deflist);
+md.use(emoji);
+markpadExtensions(md, highlightCode);
 
 // markdown-it 15 ships linkify-it v6, which turned fuzzy links OFF by default.
 // Without this, `www.example.com` and bare domains like `example.com/docs` stop
@@ -115,20 +155,60 @@ md.renderer.rules.fence = (tokens, idx, options, env, self) => {
   );
 };
 
-export function renderMarkdown(source: string): string {
+export type RenderOptions = {
+  /**
+   * Rewrite an image's `src` (a relative path has to become a URL the webview
+   * can load, and a remote one may be blocked). Return null to drop the
+   * source. Called for markdown images and raw `<img>` tags alike.
+   */
+  resolveImageSrc?: (src: string) => string | null;
+};
+
+// DOMPurify hooks are global, so the resolver for the render in progress is
+// parked here for the duration of one sanitize call.
+let activeImageResolver: RenderOptions["resolveImageSrc"] | null = null;
+
+DOMPurify.addHook("afterSanitizeAttributes", (node) => {
+  if (activeImageResolver == null || node.nodeName !== "IMG") return;
+  const element = node as Element;
+  const src = element.getAttribute("src");
+  if (src === null) return;
+  const resolved = activeImageResolver(src);
+  if (resolved === null) {
+    element.removeAttribute("src");
+    element.setAttribute("data-blocked-src", src);
+  } else if (resolved !== src) {
+    element.setAttribute("src", resolved);
+  }
+  // A srcset would bypass the resolver; the plain src is enough for a preview.
+  element.removeAttribute("srcset");
+});
+
+export function renderMarkdown(
+  source: string,
+  options: RenderOptions = {},
+): string {
   // Keep the heading `id`s markdown-it-anchor adds; DOMPurify allows `id` by
   // default, but be explicit so a future config change can't silently break
   // anchor navigation. `data-source-line` rides on DOMPurify's ALLOW_DATA_ATTR
   // (on by default) and is listed for the same reason, as are the diagram
   // placeholder's attributes.
-  return DOMPurify.sanitize(md.render(source), {
-    ADD_ATTR: [
-      "id",
-      "data-source-line",
-      "data-diagram-format",
-      "data-diagram-state",
-    ],
-  });
+  activeImageResolver = options.resolveImageSrc ?? null;
+  try {
+    return DOMPurify.sanitize(md.render(source), {
+      ADD_ATTR: [
+        "id",
+        "data-source-line",
+        "data-diagram-format",
+        "data-diagram-state",
+        "data-task-line",
+        "data-math",
+        "data-blocked-src",
+      ],
+    });
+  } finally {
+    activeImageResolver = null;
+  }
 }
 
 export type Heading = {

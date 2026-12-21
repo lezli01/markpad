@@ -13,8 +13,18 @@ import {
   type StateEffect,
 } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers } from "@codemirror/view";
-import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import {
+  defaultKeymap,
+  history,
+  historyKeymap,
+  indentWithTab,
+  redo,
+  selectAll,
+  undo,
+} from "@codemirror/commands";
+import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
+import { languages as codeLanguages } from "@codemirror/language-data";
 import { json, jsonLanguage, jsonParseLinter } from "@codemirror/lang-json";
 import { yaml, yamlLanguage } from "@codemirror/lang-yaml";
 import { xml, xmlLanguage } from "@codemirror/lang-xml";
@@ -38,6 +48,9 @@ import {
   type DocumentLanguage,
 } from "../lib/documentLanguage";
 import { runDataAction, type DataAction } from "../lib/dataActions";
+import { toggleTaskInLine } from "../lib/markdownExtensions";
+import { linkForPaste } from "../lib/pasteLink";
+import type { CursorInfo } from "./StatusBar";
 import { jsonTypingExtensions } from "../lib/jsonAutoEdit";
 import { xmlDiagnostics } from "../lib/xmlActions";
 import { xmlTypingExtensions } from "../lib/xmlAutoEdit";
@@ -48,7 +61,11 @@ import {
   documentSearchExtension,
   getDocumentSearchStatus,
   moveDocumentSearch,
+  replaceAllDocumentMatches,
+  replaceDocumentMatch,
   setDocumentSearch,
+  DEFAULT_SEARCH_OPTIONS,
+  type SearchOptions,
   type SearchStatus,
 } from "../lib/documentSearch";
 
@@ -60,7 +77,11 @@ export type EditorHandle = {
   format(action: FormatAction): void;
   runDataAction(action: DataAction): void;
   /** Select the match nearest the caret, or nearest `fromLine` when given. */
-  search(query: string, fromLine?: number): SearchStatus;
+  search(query: string, fromLine?: number, options?: SearchOptions): SearchStatus;
+  /** Replace the selected match and move on; see replaceDocumentMatch. */
+  replace(replacement: string): SearchStatus;
+  /** Replace every match; returns how many. */
+  replaceAll(replacement: string): number;
   findNext(): SearchStatus;
   findPrevious(): SearchStatus;
   clearSearch(): void;
@@ -76,6 +97,14 @@ export type EditorHandle = {
   /** Source line shown at the top of the viewport, or null before mount. */
   getSyncLine(): number | null;
   scrollToSyncLine(line: number): void;
+  /** Flip the `[ ]` / `[x]` of the task list item on a 1-based line. */
+  toggleTask(lineNumber: number): void;
+  /** Put the caret at a 1-based line and column (both clamped) and centre it. */
+  goTo(lineNumber: number, column: number): void;
+  /** Replace the selection with `text` as one undoable edit. */
+  insertText(text: string): void;
+  /** Run an Edit menu command against the editor (Windows and Linux menus). */
+  runEdit(command: "undo" | "redo" | "selectAll"): void;
 };
 
 type EditorProps = {
@@ -89,10 +118,20 @@ type EditorProps = {
   onDataActionResult?: (error: string | null) => void;
   /** Active app-level query, reapplied after an external document replacement. */
   searchQuery?: string;
+  searchOptions?: SearchOptions;
   /** Keeps the find bar's match counter in sync while the document changes. */
   onSearchResultChange?: (status: SearchStatus) => void;
   /** Fired on every scroll of the editor, user-driven or programmatic. */
   onScroll?: () => void;
+  /** Store an image pasted into a Markdown document; resolves to the text to
+      insert (a Markdown image link), or null when nothing should be. */
+  onPasteImage?: (image: Blob) => Promise<string | null>;
+  /** Caret position and selection size, for the status bar. */
+  onCursorChange?: (cursor: CursorInfo) => void;
+  /** Browser spell checking, for Markdown prose only. */
+  spellcheck?: boolean;
+  /** Editor text size in px. */
+  fontSize?: number;
 };
 
 function clamp01(n: number): number {
@@ -114,7 +153,6 @@ const editorTheme = EditorView.theme({
   ".cm-scroller": {
     fontFamily:
       'ui-monospace, "SF Mono", Monaco, Menlo, Consolas, "Liberation Mono", monospace',
-    fontSize: "14px",
     lineHeight: "1.6",
   },
   ".cm-content": {
@@ -213,6 +251,66 @@ const xmlHighlightStyle = HighlightStyle.define([
   },
 ]);
 
+// Markdown source: structure is shown with weight and colour rather than size,
+// so lines keep the even rhythm of a code editor. Code inside fences gets the
+// same token colours as the data languages.
+const markdownHighlightStyle = HighlightStyle.define([
+  { tag: tags.heading, fontWeight: "700", color: "var(--syntax-key)" },
+  { tag: tags.strong, fontWeight: "700" },
+  { tag: tags.emphasis, fontStyle: "italic" },
+  { tag: tags.strikethrough, textDecoration: "line-through" },
+  { tag: tags.link, color: "var(--accent)" },
+  { tag: tags.url, color: "var(--muted)", textDecoration: "underline" },
+  { tag: tags.monospace, color: "var(--syntax-string)" },
+  { tag: tags.quote, color: "var(--muted)", fontStyle: "italic" },
+  {
+    tag: [tags.processingInstruction, tags.contentSeparator, tags.labelName],
+    color: "var(--muted)",
+  },
+  { tag: tags.meta, color: "var(--muted)" },
+  // Code in fenced blocks (via @codemirror/language-data).
+  { tag: [tags.keyword, tags.operatorKeyword, tags.modifier], color: "var(--syntax-key)" },
+  { tag: [tags.string, tags.regexp, tags.special(tags.string)], color: "var(--syntax-string)" },
+  { tag: [tags.number, tags.integer, tags.float], color: "var(--syntax-number)" },
+  {
+    tag: [tags.bool, tags.null, tags.atom, tags.typeName, tags.className],
+    color: "var(--syntax-literal)",
+  },
+  { tag: [tags.comment, tags.lineComment, tags.blockComment], color: "var(--syntax-comment)", fontStyle: "italic" },
+  { tag: [tags.propertyName, tags.attributeName], color: "var(--syntax-key)" },
+]);
+
+// Brackets and double quotes pair in prose; single quotes and backticks do not
+// — one is an apostrophe far more often than a quote, and pairing backticks
+// fights typing a ``` fence.
+const markdownBrackets = markdownLanguage.data.of({
+  closeBrackets: { brackets: ["(", "[", "{", '"'] },
+});
+
+/**
+ * Pasting a URL over selected text links the text instead of replacing it —
+ * the gesture most Markdown editors share. One undo step restores the plain
+ * text. Anything else pastes normally (see linkForPaste).
+ */
+const pasteLinkOverSelection = EditorView.domEventHandlers({
+  paste(event, view) {
+    const range = view.state.selection.main;
+    if (view.state.selection.ranges.length !== 1) return false;
+    const insert = linkForPaste(
+      view.state.sliceDoc(range.from, range.to),
+      event.clipboardData?.getData("text/plain") ?? "",
+    );
+    if (insert === null) return false;
+    event.preventDefault();
+    view.dispatch({
+      changes: { from: range.from, to: range.to, insert },
+      selection: { anchor: range.from + insert.length },
+      userEvent: "input.paste",
+    });
+    return true;
+  },
+});
+
 // Which language a state was built with. Identity check against the language
 // facet, so snapshot-restored states report correctly without extra tracking.
 function stateLanguage(state: EditorState): DocumentLanguage {
@@ -228,6 +326,35 @@ function stateLanguage(state: EditorState): DocumentLanguage {
 // scroll survive. A full setState is reserved for real document swaps.
 const perLanguageConf = new Compartment();
 
+// User preferences that can change under an open document: reconfigured in
+// place, like the language, so they never cost the undo history.
+const preferenceConf = new Compartment();
+
+// One theme per size, built once: each EditorView.theme call mounts a new
+// stylesheet.
+const fontSizeThemes = new Map<number, ReturnType<typeof EditorView.theme>>();
+function fontSizeTheme(size: number) {
+  let theme = fontSizeThemes.get(size);
+  if (!theme) {
+    theme = EditorView.theme({ ".cm-scroller": { fontSize: `${size}px` } });
+    fontSizeThemes.set(size, theme);
+  }
+  return theme;
+}
+
+function preferenceExtensions(
+  lang: DocumentLanguage,
+  spellcheck: boolean,
+  fontSize: number,
+) {
+  return [
+    fontSizeTheme(fontSize),
+    EditorView.contentAttributes.of({
+      spellcheck: spellcheck && lang === "markdown" ? "true" : "false",
+    }),
+  ];
+}
+
 // jsonParseLinter flags an empty buffer ("Unexpected end of JSON input" at
 // offset 0); a brand-new empty JSON draft shouldn't open with an error.
 const jsonLinter = linter((view) =>
@@ -238,6 +365,18 @@ const yamlLinter = linter((view) => yamlDiagnostics(view.state.doc.toString()));
 
 const xmlLinter = linter((view) => xmlDiagnostics(view.state.doc.toString()));
 
+function applyPreferencesWith(
+  view: EditorView,
+  spellcheck: boolean,
+  fontSize: number,
+): void {
+  view.dispatch({
+    effects: preferenceConf.reconfigure(
+      preferenceExtensions(stateLanguage(view.state), spellcheck, fontSize),
+    ),
+  });
+}
+
 const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
   {
     value,
@@ -246,11 +385,59 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
     onActiveFormatsChange,
     onDataActionResult,
     searchQuery,
+    searchOptions = DEFAULT_SEARCH_OPTIONS,
     onSearchResultChange,
     onScroll,
+    spellcheck = false,
+    fontSize = 14,
+    onCursorChange,
+    onPasteImage,
   },
   ref,
 ) {
+  const onPasteImageRef = useRef(onPasteImage);
+  useEffect(() => {
+    onPasteImageRef.current = onPasteImage;
+  }, [onPasteImage]);
+
+  // An image on the clipboard (a screenshot) is stored beside the document and
+  // linked where the caret is. The handler answers synchronously, so the
+  // insertion lands once the file is written, at the caret as it is then.
+  const pasteImage = useMemo(
+    () =>
+      EditorView.domEventHandlers({
+        paste(event, view) {
+          const handler = onPasteImageRef.current;
+          const files = [...(event.clipboardData?.files ?? [])];
+          const image = files.find((file) => file.type.startsWith("image/"));
+          if (!handler || !image) return false;
+          event.preventDefault();
+          void handler(image).then((insert) => {
+            if (insert === null || viewRef.current !== view) return;
+            view.dispatch(view.state.replaceSelection(insert), {
+              userEvent: "input.paste",
+            });
+          });
+          return true;
+        },
+      }),
+    [],
+  );
+  const onCursorChangeRef = useRef(onCursorChange);
+  useEffect(() => {
+    onCursorChangeRef.current = onCursorChange;
+  }, [onCursorChange]);
+  const spellcheckRef = useRef(spellcheck);
+  const fontSizeRef = useRef(fontSize);
+  useEffect(() => {
+    spellcheckRef.current = spellcheck;
+    fontSizeRef.current = fontSize;
+  }, [spellcheck, fontSize]);
+  const applyPreferences = useCallback(
+    (view: EditorView) =>
+      applyPreferencesWith(view, spellcheckRef.current, fontSizeRef.current),
+    [],
+  );
   const containerRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
@@ -273,9 +460,11 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
     onDataActionResultRef.current = onDataActionResult;
   }, [onDataActionResult]);
 
+  const searchOptionsRef = useRef(searchOptions);
   useEffect(() => {
     searchQueryRef.current = searchQuery;
-  }, [searchQuery]);
+    searchOptionsRef.current = searchOptions;
+  }, [searchQuery, searchOptions]);
 
   useEffect(() => {
     onSearchResultChangeRef.current = onSearchResultChange;
@@ -298,6 +487,16 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
     if (key === lastActiveKeyRef.current) return;
     lastActiveKeyRef.current = key;
     cb(active);
+  }, []);
+
+  const emitCursor = useCallback((state: EditorState) => {
+    const cb = onCursorChangeRef.current;
+    if (!cb) return;
+    const head = state.selection.main.head;
+    const line = state.doc.lineAt(head);
+    let selected = 0;
+    for (const range of state.selection.ranges) selected += range.to - range.from;
+    cb({ line: line.number, column: head - line.from + 1, selected });
   }, []);
 
   const dispatchDataAction = useCallback(
@@ -368,13 +567,20 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
         // Formatting shortcuts (Mod-b, Mod-i, …) take precedence so
         // they win over any default binding for the same chord.
         Prec.high(keymap.of([...markdownFormattingKeymap])),
+        keymap.of(closeBracketsKeymap),
         // GFM base so ~~strikethrough~~ parses as a real
         // `Strikethrough` node — toolbar toggle detection reads the
-        // parsed tree.
-        markdown({ base: markdownLanguage }),
+        // parsed tree. Fenced code is parsed in its own language, loaded
+        // on first use.
+        markdown({ base: markdownLanguage, codeLanguages }),
+        markdownBrackets,
+        closeBrackets(),
+        pasteLinkOverSelection,
+        pasteImage,
+        syntaxHighlighting(markdownHighlightStyle),
       ];
     },
-    [formatKeymap],
+    [formatKeymap, pasteImage],
   );
 
   // Build a fresh EditorState for a document. Used on mount and whenever the
@@ -390,12 +596,18 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
         doc,
         extensions: [
           history(),
-          keymap.of([...defaultKeymap, ...historyKeymap]),
+          // Tab indents (a nested list item, a code line) rather than leaving
+          // the editor; Escape then Tab still moves focus on, as CodeMirror
+          // documents for keyboard users.
+          keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
           documentSearchExtension,
           // Shared by every language; listed before perLanguageConf so the
           // number gutter stays left of the data languages' fold gutter.
           lineNumbers(),
           perLanguageConf.of(languageExtensions(lang)),
+          preferenceConf.of(
+            preferenceExtensions(lang, spellcheckRef.current, fontSizeRef.current),
+          ),
           EditorView.lineWrapping,
           editorTheme,
           EditorView.updateListener.of((update) => {
@@ -403,6 +615,7 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
               onChangeRef.current(update.state.doc.toString());
             }
             if (update.docChanged || update.selectionSet) {
+              emitCursor(update.state);
               emitActiveFormats(update.state);
               onSearchResultChangeRef.current?.(
                 getDocumentSearchStatus(update.state),
@@ -411,7 +624,7 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
           }),
         ],
       }),
-    [emitActiveFormats, languageExtensions],
+    [emitActiveFormats, emitCursor, languageExtensions],
   );
 
   useImperativeHandle(
@@ -420,6 +633,9 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
       getState: () => viewRef.current!.state,
       setState: (state) => {
         viewRef.current!.setState(state);
+        emitCursor(viewRef.current!.state);
+        // The snapshot may predate a preference change.
+        applyPreferences(viewRef.current!);
         emitActiveFormats(viewRef.current!.state);
       },
       getScrollSnapshot: () => viewRef.current!.scrollSnapshot(),
@@ -441,15 +657,24 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
         // A toolbar click moves focus to the button; return it to the document.
         view.focus();
       },
-      search: (query, fromLine) => {
+      search: (query, fromLine, options) => {
         const view = viewRef.current;
         if (!view) return { current: 0, total: 0 };
+        if (options) searchOptionsRef.current = options;
         if (fromLine !== undefined) {
           const { doc } = view.state;
           const line = Math.min(doc.lines, Math.max(1, Math.floor(fromLine)));
           view.dispatch({ selection: { anchor: doc.line(line).from } });
         }
-        return setDocumentSearch(view, query);
+        return setDocumentSearch(view, query, true, searchOptionsRef.current);
+      },
+      replace: (replacement) => {
+        const view = viewRef.current;
+        return view ? replaceDocumentMatch(view, replacement) : { current: 0, total: 0 };
+      },
+      replaceAll: (replacement) => {
+        const view = viewRef.current;
+        return view ? replaceAllDocumentMatches(view, replacement) : 0;
       },
       findNext: () => {
         const view = viewRef.current;
@@ -532,8 +757,49 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
         // height exactly at the top edge.
         view.scrollDOM.scrollTop += target - current;
       },
+      goTo: (lineNumber, column) => {
+        const view = viewRef.current;
+        if (!view) return;
+        const { doc } = view.state;
+        const line = doc.line(Math.min(doc.lines, Math.max(1, lineNumber)));
+        const pos = line.from + Math.min(line.length, Math.max(0, column - 1));
+        view.dispatch({
+          selection: { anchor: pos },
+          effects: EditorView.scrollIntoView(pos, { y: "center" }),
+        });
+        view.focus();
+      },
+      runEdit: (command) => {
+        const view = viewRef.current;
+        if (!view) return;
+        ({ undo, redo, selectAll })[command](view);
+        view.focus();
+      },
+      insertText: (text) => {
+        const view = viewRef.current;
+        if (!view) return;
+        view.dispatch(view.state.replaceSelection(text), {
+          userEvent: "input.drop",
+          scrollIntoView: true,
+        });
+        view.focus();
+      },
+      toggleTask: (lineNumber) => {
+        const view = viewRef.current;
+        if (!view || lineNumber < 1 || lineNumber > view.state.doc.lines) return;
+        const line = view.state.doc.line(lineNumber);
+        const next = toggleTaskInLine(line.text);
+        if (next === null) return;
+        // A single-character change, so undo restores exactly the old mark.
+        let at = 0;
+        while (line.text[at] === next[at]) at++;
+        view.dispatch({
+          changes: { from: line.from + at, to: line.from + at + 1, insert: next[at] },
+          userEvent: "input.toggleTask",
+        });
+      },
     }),
-    [emitActiveFormats, dispatchDataAction],
+    [emitActiveFormats, emitCursor, dispatchDataAction, applyPreferences],
   );
 
   useEffect(() => {
@@ -545,6 +811,7 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
     });
     viewRef.current = view;
     emitActiveFormats(view.state);
+    emitCursor(view.state);
 
     // `scroll` does not bubble, so it is listened for on CodeMirror's own
     // scroller rather than routed through the view's dom event handlers.
@@ -575,20 +842,36 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
     if (view.state.doc.toString() !== value) {
       view.setState(buildState(value, language));
       emitActiveFormats(view.state);
+      emitCursor(view.state);
       if (searchQueryRef.current) {
         onSearchResultChangeRef.current?.(
-          setDocumentSearch(view, searchQueryRef.current),
+          setDocumentSearch(
+            view,
+            searchQueryRef.current,
+            true,
+            searchOptionsRef.current,
+          ),
         );
       }
     } else if (stateLanguage(view.state) !== language) {
       view.dispatch({
-        effects: perLanguageConf.reconfigure(languageExtensions(language)),
+        effects: [
+          perLanguageConf.reconfigure(languageExtensions(language)),
+          preferenceConf.reconfigure(
+            preferenceExtensions(language, spellcheckRef.current, fontSizeRef.current),
+          ),
+        ],
       });
       // The reconfigure transaction changes neither doc nor selection, so the
       // update listener won't re-emit; do it here (markdown -> [] and back).
       emitActiveFormats(view.state);
     }
-  }, [value, language, buildState, languageExtensions, emitActiveFormats]);
+  }, [value, language, buildState, languageExtensions, emitActiveFormats, emitCursor]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (view) applyPreferences(view);
+  }, [spellcheck, fontSize, applyPreferences]);
 
   return <div ref={containerRef} className="h-full w-full" />;
 });

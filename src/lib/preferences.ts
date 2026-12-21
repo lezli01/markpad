@@ -12,6 +12,10 @@ const SIDEBAR_WIDTH_KEY = "markpad.sidebarWidth";
 const SIDEBAR_COLLAPSED_KEY = "markpad.sidebarCollapsed";
 const UPDATE_CHECK_KEY = "markpad.updateCheck";
 const SKIPPED_UPDATE_KEY = "markpad.skippedUpdate";
+const REMOTE_IMAGES_KEY = "markpad.remoteImages";
+const SPELLCHECK_KEY = "markpad.spellcheck";
+const FONT_SIZE_KEY = "markpad.editorFontSize";
+const WORKSPACE_ROOT_KEY = "markpad.workspaceRoot";
 
 // The recents sidebar can be dragged between these bounds; the default sits
 // comfortably for typical filenames without crowding the editor.
@@ -28,7 +32,7 @@ const ALLOWED_THEMES: readonly Theme[] = ["light", "dark"];
 const ALLOWED_VIEW_MODES: readonly ViewMode[] = ["editor", "preview", "split"];
 const ALLOWED_AUTO_SAVE = ["on", "off"] as const;
 
-function resolveSystemTheme(): Theme {
+export function resolveSystemTheme(): Theme {
   try {
     if (
       typeof window !== "undefined" &&
@@ -192,5 +196,166 @@ export function setSkippedUpdate(version: string): void {
     window.localStorage.setItem(SKIPPED_UPDATE_KEY, version);
   } catch (err) {
     console.warn("Failed to persist skipped update preference:", err);
+  }
+}
+
+/** Whether the preview fetches images from the web. On unless turned off. */
+export function getRemoteImages(): boolean {
+  try {
+    return window.localStorage.getItem(REMOTE_IMAGES_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+export function setRemoteImages(on: boolean): void {
+  try {
+    window.localStorage.setItem(REMOTE_IMAGES_KEY, on ? "on" : "off");
+  } catch (err) {
+    console.warn("Failed to persist remote images preference:", err);
+  }
+}
+
+/** Spell checking of Markdown prose in the editor. On unless turned off. */
+export function getSpellcheck(): boolean {
+  try {
+    return window.localStorage.getItem(SPELLCHECK_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+export function setSpellcheck(on: boolean): void {
+  try {
+    window.localStorage.setItem(SPELLCHECK_KEY, on ? "on" : "off");
+  } catch (err) {
+    console.warn("Failed to persist spell check preference:", err);
+  }
+}
+
+export const FONT_SIZE_MIN = 10;
+export const FONT_SIZE_MAX = 28;
+export const FONT_SIZE_DEFAULT = 14;
+
+export function clampFontSize(px: number): number {
+  if (!Number.isFinite(px)) return FONT_SIZE_DEFAULT;
+  return Math.min(FONT_SIZE_MAX, Math.max(FONT_SIZE_MIN, Math.round(px)));
+}
+
+/** Editor text size in px. */
+export function getEditorFontSize(): number {
+  try {
+    const stored = window.localStorage.getItem(FONT_SIZE_KEY);
+    if (stored !== null) return clampFontSize(Number.parseInt(stored, 10));
+  } catch {
+    // fall through to default
+  }
+  return FONT_SIZE_DEFAULT;
+}
+
+export function setEditorFontSize(px: number): void {
+  try {
+    window.localStorage.setItem(FONT_SIZE_KEY, String(clampFontSize(px)));
+  } catch (err) {
+    console.warn("Failed to persist editor font size preference:", err);
+  }
+}
+
+/** The folder shown in the file tree and searched by folder search. */
+export function getWorkspaceRoot(): string | null {
+  try {
+    const stored = window.localStorage.getItem(WORKSPACE_ROOT_KEY);
+    return stored !== null && stored !== "" ? stored : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setWorkspaceRoot(path: string | null): void {
+  try {
+    if (path === null) window.localStorage.removeItem(WORKSPACE_ROOT_KEY);
+    else window.localStorage.setItem(WORKSPACE_ROOT_KEY, path);
+  } catch (err) {
+    console.warn("Failed to persist workspace folder:", err);
+  }
+}
+
+/** The theme setting: a fixed theme, or follow the system's. */
+export type ThemeChoice = Theme | "system";
+
+export function getThemeChoice(): ThemeChoice {
+  try {
+    const stored = window.localStorage.getItem(THEME_KEY);
+    if (stored === "light" || stored === "dark") return stored;
+  } catch {
+    // fall through
+  }
+  return "system";
+}
+
+export function setThemeChoice(choice: ThemeChoice): void {
+  try {
+    if (choice === "system") window.localStorage.removeItem(THEME_KEY);
+    else setTheme(choice);
+  } catch (err) {
+    console.warn("Failed to persist theme preference:", err);
+  }
+}
+
+const ZOOM_KEY = "markpad.zoom";
+/** Zoom steps for the whole window, as in a browser. */
+export const ZOOM_LEVELS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2] as const;
+
+export function getZoom(): number {
+  try {
+    const stored = Number(window.localStorage.getItem(ZOOM_KEY));
+    if ((ZOOM_LEVELS as readonly number[]).includes(stored)) return stored;
+  } catch {
+    // fall through
+  }
+  return 1;
+}
+
+export function setZoom(level: number): void {
+  try {
+    window.localStorage.setItem(ZOOM_KEY, String(level));
+  } catch (err) {
+    console.warn("Failed to persist zoom:", err);
+  }
+}
+
+/** The next zoom step in `direction`, staying at the ends. */
+export function stepZoom(current: number, direction: 1 | -1): number {
+  const levels = ZOOM_LEVELS as readonly number[];
+  const index = levels.indexOf(current);
+  if (index === -1) return 1;
+  return levels[Math.min(levels.length - 1, Math.max(0, index + direction))];
+}
+
+const SPLIT_KEY = "markpad.splitRatio";
+export const SPLIT_MIN = 0.2;
+export const SPLIT_MAX = 0.8;
+
+/** The editor's share of the width in split view. */
+export function clampSplitRatio(ratio: number): number {
+  if (!Number.isFinite(ratio)) return 0.5;
+  return Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, ratio));
+}
+
+export function getSplitRatio(): number {
+  try {
+    const stored = window.localStorage.getItem(SPLIT_KEY);
+    if (stored !== null) return clampSplitRatio(Number(stored));
+  } catch {
+    // fall through
+  }
+  return 0.5;
+}
+
+export function setSplitRatio(ratio: number): void {
+  try {
+    window.localStorage.setItem(SPLIT_KEY, String(clampSplitRatio(ratio)));
+  } catch (err) {
+    console.warn("Failed to persist split ratio:", err);
   }
 }

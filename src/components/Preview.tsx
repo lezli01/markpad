@@ -8,6 +8,7 @@ import {
 } from "react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { convertFileSrc } from "@tauri-apps/api/core";
 import {
   copyTextFor,
   findCopyButton,
@@ -17,13 +18,21 @@ import {
 } from "../lib/codeCopy";
 import { headingSlug, renderMarkdown } from "../lib/markdown";
 import { findLink, resolveLinkAction } from "../lib/previewLinks";
+import { resolveImageSrc } from "../lib/previewImages";
+import { drawMath, loadMath } from "../lib/mathMount";
+import { TASK_CHECKBOX_CLASS } from "../lib/markdownExtensions";
 import {
   findDiagramSlots,
   paintDiagram,
   type DiagramSlot,
 } from "../lib/diagramMount";
 import { peekDiagram, renderDiagram } from "../lib/diagramRenderer";
-import { EMPTY_SEARCH_STATUS, type SearchStatus } from "../lib/documentSearch";
+import {
+  DEFAULT_SEARCH_OPTIONS,
+  EMPTY_SEARCH_STATUS,
+  type SearchOptions,
+  type SearchStatus,
+} from "../lib/documentSearch";
 import type { Theme } from "../lib/preferences";
 import { findPreviewMatches, paintPreviewMatches } from "../lib/previewSearch";
 import {
@@ -41,7 +50,7 @@ export type PreviewHandle = {
   scrollToSyncLine(line: number): void;
   /** Select the first match at or after `fromLine`, or near the current match
       or scroll position when no line is given. */
-  search(query: string, fromLine?: number): SearchStatus;
+  search(query: string, fromLine?: number, options?: SearchOptions): SearchStatus;
   findNext(): SearchStatus;
   findPrevious(): SearchStatus;
   /** Source line of the selected match, or of the top of the viewport. */
@@ -63,12 +72,27 @@ type PreviewProps = {
   onOpenDocument: (path: string) => void;
   /** Text to highlight; empty while search is closed. */
   searchQuery: string;
+  searchOptions?: SearchOptions;
   /** Reports matches recounted after the content changed. Present only while
       the preview owns the search; without it, matches are just highlighted. */
   onSearchResultChange?: (status: SearchStatus) => void;
   /** Fired on every scroll of the preview, user-driven or programmatic. */
   onScroll?: () => void;
+  /** Whether images on the web are fetched; off keeps the preview offline. */
+  allowRemoteImages: boolean;
+  /** Flip the task list item written on a 1-based source line. */
+  onToggleTask?: (line: number) => void;
 };
+
+// Local images go through Tauri's asset protocol. Outside the app (the plain
+// Vite dev server, tests) there is none, so the path is used as-is.
+function toFileUrl(path: string): string {
+  try {
+    return convertFileSrc(path);
+  } catch {
+    return path;
+  }
+}
 
 // Diagram source is usually mid-edit, and every intermediate state would be
 // rendered and thrown away, so a brand-new diagram waits this long for the
@@ -140,12 +164,25 @@ const Preview = forwardRef<PreviewHandle, PreviewProps>(function Preview(
     documentPath,
     onOpenDocument,
     searchQuery,
+    searchOptions = DEFAULT_SEARCH_OPTIONS,
     onSearchResultChange,
     onScroll,
+    allowRemoteImages,
+    onToggleTask,
   },
   ref,
 ) {
-  const html = useMemo(() => renderMarkdown(markdown), [markdown]);
+  const html = useMemo(
+    () =>
+      renderMarkdown(markdown, {
+        resolveImageSrc: (src) =>
+          resolveImageSrc(src, documentPath, {
+            allowRemote: allowRemoteImages,
+            toFileUrl,
+          }),
+      }),
+    [markdown, documentPath, allowRemoteImages],
+  );
   const divRef = useRef<HTMLDivElement>(null);
 
   // The preview never navigates the app's window: in-document anchors (e.g. a
@@ -158,6 +195,19 @@ const Preview = forwardRef<PreviewHandle, PreviewProps>(function Preview(
       // auxclick also fires for the right button; only a middle-click is a
       // link activation (one that would otherwise open a new window).
       if (event.type === "auxclick" && event.button !== 1) return;
+      const clicked = event.target;
+      if (
+        clicked instanceof HTMLInputElement &&
+        clicked.classList.contains(TASK_CHECKBOX_CLASS)
+      ) {
+        // The source is the truth: rewrite it, and the re-render shows the
+        // new state. Letting the box flip on its own would show a state the
+        // document does not have if the edit cannot be made.
+        event.preventDefault();
+        const line = Number(clicked.dataset.taskLine);
+        if (event.type === "click" && Number.isFinite(line)) onToggleTask?.(line);
+        return;
+      }
       const copyButton = findCopyButton(event.target);
       if (copyButton) {
         // Raw HTML can put a block of code inside a link; only copy then.
@@ -198,7 +248,7 @@ const Preview = forwardRef<PreviewHandle, PreviewProps>(function Preview(
       const target = container.querySelector(`[id="${CSS.escape(id)}"]`);
       target?.scrollIntoView({ behavior: "smooth", block: "start" });
     },
-    [documentPath, onOpenDocument],
+    [documentPath, onOpenDocument, onToggleTask],
   );
 
   // A `<form>` in the document's raw HTML would otherwise submit by navigating
@@ -214,6 +264,12 @@ const Preview = forwardRef<PreviewHandle, PreviewProps>(function Preview(
   }, [html]);
 
   const matchesRef = useRef<Range[]>([]);
+  // Options as last asked for: a search call can carry newer ones than the
+  // props of this render.
+  const searchOptionsRef = useRef(searchOptions);
+  useLayoutEffect(() => {
+    searchOptionsRef.current = searchOptions;
+  }, [searchOptions]);
   // Index of the selected match; -1 for none, as always in split view.
   const currentMatchRef = useRef(-1);
 
@@ -230,7 +286,9 @@ const Preview = forwardRef<PreviewHandle, PreviewProps>(function Preview(
       const container = divRef.current;
       // An empty document shows a placeholder, which is not its text.
       matchesRef.current =
-        container && markdown !== "" ? findPreviewMatches(container, query) : [];
+        container && markdown !== ""
+          ? findPreviewMatches(container, query, searchOptionsRef.current)
+          : [];
     },
     [markdown],
   );
@@ -317,10 +375,31 @@ const Preview = forwardRef<PreviewHandle, PreviewProps>(function Preview(
     return () => window.clearTimeout(timer);
   }, [html, theme, drawRenderedDiagrams]);
 
+  // Math, drawn before paint once KaTeX is loaded; the first formula in a
+  // session waits for the engine and its fonts.
+  useLayoutEffect(() => {
+    const container = divRef.current;
+    if (!container || drawMath(container)) return;
+    let cancelled = false;
+    void loadMath().then(
+      () => {
+        const live = divRef.current;
+        if (cancelled || !live) return;
+        drawMath(live);
+        refreshMatchesRef.current();
+      },
+      (error: unknown) => console.warn("Failed to load the math engine:", error),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [html]);
+
   // After the diagrams above, whose state decides whether their source counts.
+  // New options (match case …) change which text matches, like new content.
   useLayoutEffect(() => {
     refreshMatches();
-  }, [html, refreshMatches]);
+  }, [html, refreshMatches, searchOptions]);
   useLayoutEffect(() => () => paintPreviewMatches([], -1), []);
 
   const lineCount = useMemo(() => markdown.split("\n").length, [markdown]);
@@ -389,9 +468,10 @@ const Preview = forwardRef<PreviewHandle, PreviewProps>(function Preview(
         if (!container) return;
         container.scrollTop = lineToOffset(readAnchors(), line);
       },
-      search: (query, fromLine) => {
+      search: (query, fromLine, options) => {
         const container = divRef.current;
         if (!container) return EMPTY_SEARCH_STATUS;
+        if (options) searchOptionsRef.current = options;
         const paneTop = container.getBoundingClientRect().top;
         const paneBottom = paneTop + container.clientHeight;
 
