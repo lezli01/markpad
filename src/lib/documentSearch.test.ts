@@ -120,6 +120,7 @@ describe("search options and replace", () => {
     expect(setDocumentSearch(view, "c[a-z]+y", true, { ...base, regexp: true }).total).toBe(1);
     expect(isValidSearch("(unclosed", { ...base, regexp: true })).toBe(false);
     expect(isValidSearch("(unclosed", base)).toBe(true);
+    view.destroy();
   });
 
   it("replaces the selected match and moves to the next", () => {
@@ -128,6 +129,7 @@ describe("search options and replace", () => {
     expect(replaceDocumentMatch(view, "1")).toEqual({ current: 1, total: 1 });
     expect(view.state.doc.toString()).toBe("1 two one two");
     expect(selectedText(view)).toBe("one");
+    view.destroy();
   });
 
   it("replaces everything at once, with regex groups", () => {
@@ -139,6 +141,7 @@ describe("search options and replace", () => {
     });
     expect(replaceAllDocumentMatches(view, "$2$1")).toBe(3);
     expect(view.state.doc.toString()).toBe("1a 2b 3c");
+    view.destroy();
   });
 
   it("recognises the replace shortcut per platform", () => {
