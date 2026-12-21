@@ -6,6 +6,10 @@
 // does not tint them.
 
 import {
+  DEFAULT_SEARCH_OPTIONS,
+  type SearchOptions,
+} from "./documentSearch";
+import {
   DIAGRAM_CLASS,
   DIAGRAM_SOURCE_CLASS,
   DIAGRAM_VIEW_CLASS,
@@ -64,26 +68,45 @@ function escapeRegExp(text: string): string {
 }
 
 /**
- * A literal, case-insensitive pattern for text as the reader sees it: a line
- * break inside a paragraph displays as a space, and the typographer curls
- * quotes the user will type straight.
+ * The pattern for text as the reader sees it. A literal query matches a line
+ * break inside a paragraph (displayed as a space) with any whitespace, and the
+ * straight quotes the user types with the typographer's curly ones. A regular
+ * expression is taken as written. Null for an invalid expression.
  */
-function patternFor(query: string, preformatted: boolean): RegExp {
-  let source = escapeRegExp(query)
-    .replace(/['‘’]/g, "['‘’]")
-    .replace(/["“”]/g, '["“”]');
-  if (!preformatted) source = source.replace(/\s+/g, "\\s+");
-  return new RegExp(source, "giu");
+function patternFor(
+  query: string,
+  preformatted: boolean,
+  options: SearchOptions,
+): RegExp | null {
+  let source: string;
+  if (options.regexp) {
+    source = query;
+  } else {
+    source = escapeRegExp(query)
+      .replace(/['‘’]/g, "['‘’]")
+      .replace(/["“”]/g, '["“”]');
+    if (!preformatted) source = source.replace(/\s+/g, "\\s+");
+  }
+  if (options.wholeWord) {
+    source = `(?<![\\p{L}\\p{N}_])(?:${source})(?![\\p{L}\\p{N}_])`;
+  }
+  try {
+    return new RegExp(source, options.matchCase ? "gu" : "giu");
+  } catch {
+    return null;
+  }
 }
 
 /** Every match for `query` in the visible text of `container`, in order. */
 export function findPreviewMatches(
   container: HTMLElement,
   query: string,
+  options: SearchOptions = DEFAULT_SEARCH_OPTIONS,
 ): Range[] {
   if (query === "") return [];
-  const proseTest = patternFor(query, false);
-  const codeTest = patternFor(query, true);
+  const proseTest = patternFor(query, false, options);
+  const codeTest = patternFor(query, true, options);
+  if (proseTest === null || codeTest === null) return [];
   const matches: Range[] = [];
 
   for (const { nodes, preformatted } of collectRuns(container)) {
@@ -95,6 +118,8 @@ export function findPreviewMatches(
     let index = 0;
     let nodeStart = 0;
     for (const match of text.matchAll(preformatted ? codeTest : proseTest)) {
+      // A regular expression can match nothing (`a*`); there is nothing to show.
+      if (match[0].length === 0) continue;
       const from = match.index;
       const to = from + match[0].length;
       while (from >= nodeStart + nodes[index].length) {

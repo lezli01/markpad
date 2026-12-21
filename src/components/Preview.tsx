@@ -27,7 +27,12 @@ import {
   type DiagramSlot,
 } from "../lib/diagramMount";
 import { peekDiagram, renderDiagram } from "../lib/diagramRenderer";
-import { EMPTY_SEARCH_STATUS, type SearchStatus } from "../lib/documentSearch";
+import {
+  DEFAULT_SEARCH_OPTIONS,
+  EMPTY_SEARCH_STATUS,
+  type SearchOptions,
+  type SearchStatus,
+} from "../lib/documentSearch";
 import type { Theme } from "../lib/preferences";
 import { findPreviewMatches, paintPreviewMatches } from "../lib/previewSearch";
 import {
@@ -45,7 +50,7 @@ export type PreviewHandle = {
   scrollToSyncLine(line: number): void;
   /** Select the first match at or after `fromLine`, or near the current match
       or scroll position when no line is given. */
-  search(query: string, fromLine?: number): SearchStatus;
+  search(query: string, fromLine?: number, options?: SearchOptions): SearchStatus;
   findNext(): SearchStatus;
   findPrevious(): SearchStatus;
   /** Source line of the selected match, or of the top of the viewport. */
@@ -67,6 +72,7 @@ type PreviewProps = {
   onOpenDocument: (path: string) => void;
   /** Text to highlight; empty while search is closed. */
   searchQuery: string;
+  searchOptions?: SearchOptions;
   /** Reports matches recounted after the content changed. Present only while
       the preview owns the search; without it, matches are just highlighted. */
   onSearchResultChange?: (status: SearchStatus) => void;
@@ -158,6 +164,7 @@ const Preview = forwardRef<PreviewHandle, PreviewProps>(function Preview(
     documentPath,
     onOpenDocument,
     searchQuery,
+    searchOptions = DEFAULT_SEARCH_OPTIONS,
     onSearchResultChange,
     onScroll,
     allowRemoteImages,
@@ -257,6 +264,12 @@ const Preview = forwardRef<PreviewHandle, PreviewProps>(function Preview(
   }, [html]);
 
   const matchesRef = useRef<Range[]>([]);
+  // Options as last asked for: a search call can carry newer ones than the
+  // props of this render.
+  const searchOptionsRef = useRef(searchOptions);
+  useLayoutEffect(() => {
+    searchOptionsRef.current = searchOptions;
+  }, [searchOptions]);
   // Index of the selected match; -1 for none, as always in split view.
   const currentMatchRef = useRef(-1);
 
@@ -273,7 +286,9 @@ const Preview = forwardRef<PreviewHandle, PreviewProps>(function Preview(
       const container = divRef.current;
       // An empty document shows a placeholder, which is not its text.
       matchesRef.current =
-        container && markdown !== "" ? findPreviewMatches(container, query) : [];
+        container && markdown !== ""
+          ? findPreviewMatches(container, query, searchOptionsRef.current)
+          : [];
     },
     [markdown],
   );
@@ -381,9 +396,10 @@ const Preview = forwardRef<PreviewHandle, PreviewProps>(function Preview(
   }, [html]);
 
   // After the diagrams above, whose state decides whether their source counts.
+  // New options (match case …) change which text matches, like new content.
   useLayoutEffect(() => {
     refreshMatches();
-  }, [html, refreshMatches]);
+  }, [html, refreshMatches, searchOptions]);
   useLayoutEffect(() => () => paintPreviewMatches([], -1), []);
 
   const lineCount = useMemo(() => markdown.split("\n").length, [markdown]);
@@ -452,9 +468,10 @@ const Preview = forwardRef<PreviewHandle, PreviewProps>(function Preview(
         if (!container) return;
         container.scrollTop = lineToOffset(readAnchors(), line);
       },
-      search: (query, fromLine) => {
+      search: (query, fromLine, options) => {
         const container = divRef.current;
         if (!container) return EMPTY_SEARCH_STATUS;
+        if (options) searchOptionsRef.current = options;
         const paneTop = container.getBoundingClientRect().top;
         const paneBottom = paneTop + container.clientHeight;
 

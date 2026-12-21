@@ -6,7 +6,11 @@ import {
   documentSearchExtension,
   getDocumentSearchStatus,
   isDocumentSearchShortcut,
+  isReplaceShortcut,
+  isValidSearch,
   moveDocumentSearch,
+  replaceAllDocumentMatches,
+  replaceDocumentMatch,
   setDocumentSearch,
 } from "./documentSearch";
 
@@ -103,5 +107,45 @@ describe("document search shortcut", () => {
     expect(isDocumentSearchShortcut(event({ ctrlKey: true, key: "s" }))).toBe(
       false,
     );
+  });
+});
+
+describe("search options and replace", () => {
+  it("honours match case, whole word and regular expressions", () => {
+    const view = viewFrom("Cat cat category cat");
+    const base = { matchCase: false, wholeWord: false, regexp: false };
+    expect(setDocumentSearch(view, "cat", true, base).total).toBe(4);
+    expect(setDocumentSearch(view, "cat", true, { ...base, matchCase: true }).total).toBe(3);
+    expect(setDocumentSearch(view, "cat", true, { ...base, wholeWord: true }).total).toBe(3);
+    expect(setDocumentSearch(view, "c[a-z]+y", true, { ...base, regexp: true }).total).toBe(1);
+    expect(isValidSearch("(unclosed", { ...base, regexp: true })).toBe(false);
+    expect(isValidSearch("(unclosed", base)).toBe(true);
+  });
+
+  it("replaces the selected match and moves to the next", () => {
+    const view = viewFrom("one two one two");
+    setDocumentSearch(view, "one");
+    expect(replaceDocumentMatch(view, "1")).toEqual({ current: 1, total: 1 });
+    expect(view.state.doc.toString()).toBe("1 two one two");
+    expect(selectedText(view)).toBe("one");
+  });
+
+  it("replaces everything at once, with regex groups", () => {
+    const view = viewFrom("a-1 b-2 c-3");
+    setDocumentSearch(view, "(\\w)-(\\d)", true, {
+      matchCase: false,
+      wholeWord: false,
+      regexp: true,
+    });
+    expect(replaceAllDocumentMatches(view, "$2$1")).toBe(3);
+    expect(view.state.doc.toString()).toBe("1a 2b 3c");
+  });
+
+  it("recognises the replace shortcut per platform", () => {
+    const key = { key: "h", code: "KeyH", ctrlKey: true, metaKey: false, shiftKey: false, altKey: false };
+    expect(isReplaceShortcut(key, false)).toBe(true);
+    const mac = { key: "ƒ", code: "KeyF", ctrlKey: false, metaKey: true, shiftKey: false, altKey: true };
+    expect(isReplaceShortcut(mac, true)).toBe(true);
+    expect(isReplaceShortcut(key, true)).toBe(false);
   });
 });

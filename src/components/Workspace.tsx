@@ -18,7 +18,7 @@ import {
   type DocumentLanguage,
 } from "../lib/documentLanguage";
 import type { Theme, ViewMode } from "../lib/preferences";
-import type { SearchStatus } from "../lib/documentSearch";
+import type { SearchOptions, SearchStatus } from "../lib/documentSearch";
 
 type WorkspaceProps = {
   text: string;
@@ -46,6 +46,15 @@ type WorkspaceProps = {
   onFindPrevious: () => void;
   onSearchResultChange: (status: SearchStatus) => void;
   onCloseSearch: () => void;
+  searchOptions: SearchOptions;
+  onSearchOptionsChange: (options: SearchOptions) => void;
+  replaceOpen: boolean;
+  onReplaceOpenChange: (open: boolean) => void;
+  replaceText: string;
+  onReplaceTextChange: (text: string) => void;
+  onReplace: () => void;
+  onReplaceAll: () => void;
+  replaceFocusRequest: number;
   /** Whether the preview fetches images from the web. */
   allowRemoteImages: boolean;
   /** Ref objects (not callback refs): scroll sync reads both handles here. */
@@ -101,6 +110,15 @@ export default function Workspace({
   onFindPrevious,
   onSearchResultChange,
   onCloseSearch,
+  searchOptions,
+  onSearchOptionsChange,
+  replaceOpen,
+  onReplaceOpenChange,
+  replaceText,
+  onReplaceTextChange,
+  onReplace,
+  onReplaceAll,
+  replaceFocusRequest,
   allowRemoteImages,
   editorRef,
   previewRef,
@@ -194,6 +212,16 @@ export default function Workspace({
           onNext={onFindNext}
           onPrevious={onFindPrevious}
           onClose={onCloseSearch}
+          options={searchOptions}
+          onOptionsChange={onSearchOptionsChange}
+          replaceOpen={replaceOpen}
+          onReplaceOpenChange={onReplaceOpenChange}
+          replaceText={replaceText}
+          onReplaceTextChange={onReplaceTextChange}
+          canReplace={!editorHidden}
+          onReplace={onReplace}
+          onReplaceAll={onReplaceAll}
+          replaceFocusRequest={replaceFocusRequest}
         />
       )}
       <div className={layoutClass}>
@@ -253,6 +281,7 @@ export default function Workspace({
               onActiveFormatsChange={setActiveFormats}
               onDataActionResult={onDataActionResult}
               searchQuery={searchOpen && !editorHidden ? searchQuery : ""}
+              searchOptions={searchOptions}
               onSearchResultChange={
                 searchOpen && !editorHidden ? onSearchResultChange : undefined
               }
@@ -273,6 +302,7 @@ export default function Workspace({
                 documentPath={documentPath}
                 onOpenDocument={onOpenDocument}
                 searchQuery={searchOpen ? searchQuery : ""}
+                searchOptions={searchOptions}
                 onSearchResultChange={
                   searchOpen && editorHidden ? onSearchResultChange : undefined
                 }

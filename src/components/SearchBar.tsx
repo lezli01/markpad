@@ -1,16 +1,68 @@
-import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
-import type { SearchStatus } from "../lib/documentSearch";
+import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import {
+  isValidSearch,
+  type SearchOptions,
+  type SearchStatus,
+} from "../lib/documentSearch";
 
 type SearchBarProps = {
   query: string;
   status: SearchStatus;
   modKey: string;
   focusRequest: number;
+  options: SearchOptions;
+  onOptionsChange: (options: SearchOptions) => void;
+  /** Whether the replace row is shown. */
+  replaceOpen: boolean;
+  onReplaceOpenChange: (open: boolean) => void;
+  replaceText: string;
+  onReplaceTextChange: (text: string) => void;
+  /** Replacing edits the source, so it is off while only the preview shows. */
+  canReplace: boolean;
+  onReplace: () => void;
+  onReplaceAll: () => void;
+  /** Bumped to move focus to the replace field (the replace shortcut). */
+  replaceFocusRequest: number;
   onQueryChange: (query: string) => void;
   onNext: () => void;
   onPrevious: () => void;
   onClose: () => void;
 };
+
+const toggleButton =
+  "inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded px-1 text-[11px] font-semibold text-[color:var(--muted)] transition-colors hover:bg-[color:var(--hover)] hover:text-[color:var(--text)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)] aria-pressed:bg-[color:var(--accent-soft)] aria-pressed:text-[color:var(--accent)]";
+
+const textButton =
+  "inline-flex h-8 shrink-0 items-center rounded-md px-2.5 text-xs font-medium text-[color:var(--text)] transition-colors hover:bg-[color:var(--hover)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)] disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent";
+
+const field =
+  "flex min-w-0 flex-1 items-center gap-2 rounded-md border border-[color:var(--border)] bg-[color:var(--bg)] focus-within:ring-2 focus-within:ring-[color:var(--accent)] sm:max-w-md";
+
+function OptionToggle({
+  pressed,
+  label,
+  onToggle,
+  children,
+}: {
+  pressed: boolean;
+  label: string;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      className={toggleButton}
+      aria-pressed={pressed}
+      aria-label={label}
+      title={label}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={onToggle}
+    >
+      {children}
+    </button>
+  );
+}
 
 const iconButton =
   "inline-flex size-8 shrink-0 items-center justify-center rounded-md text-[color:var(--muted)] transition-colors hover:bg-[color:var(--hover)] hover:text-[color:var(--text)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)] disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent";
@@ -33,8 +85,13 @@ function SearchIcon() {
   );
 }
 
-function searchStatusText(query: string, status: SearchStatus): string {
+function searchStatusText(
+  query: string,
+  status: SearchStatus,
+  valid: boolean,
+): string {
   if (query === "") return "Type to search";
+  if (!valid) return "Invalid pattern";
   if (status.total === 0) return "No results";
   if (status.current === 0) return `${status.total} results`;
   return `${status.current} of ${status.total}`;
@@ -45,19 +102,49 @@ export default function SearchBar({
   status,
   modKey,
   focusRequest,
+  options,
+  onOptionsChange,
+  replaceOpen,
+  onReplaceOpenChange,
+  replaceText,
+  onReplaceTextChange,
+  canReplace,
+  onReplace,
+  onReplaceAll,
+  replaceFocusRequest,
   onQueryChange,
   onNext,
   onPrevious,
   onClose,
 }: SearchBarProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const replaceRef = useRef<HTMLInputElement | null>(null);
   const hasMatches = status.total > 0;
-  const statusText = searchStatusText(query, status);
+  const valid = isValidSearch(query, options);
+  const statusText = searchStatusText(query, status, valid);
 
   useLayoutEffect(() => {
     inputRef.current?.focus();
     inputRef.current?.select();
   }, [focusRequest]);
+
+  useLayoutEffect(() => {
+    if (replaceFocusRequest === 0) return;
+    replaceRef.current?.focus();
+    replaceRef.current?.select();
+  }, [replaceFocusRequest]);
+
+  function toggle(key: keyof SearchOptions) {
+    onOptionsChange({ ...options, [key]: !options[key] });
+  }
+
+  function handleReplaceKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key !== "Enter" || !canReplace) return;
+    event.preventDefault();
+    // Mod+Enter replaces everything, as in most editors.
+    if (event.metaKey || event.ctrlKey) onReplaceAll();
+    else onReplace();
+  }
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key !== "Enter") return;
@@ -70,9 +157,26 @@ export default function SearchBar({
     <div
       role="search"
       aria-label="Find in document"
-      className="flex h-12 shrink-0 items-center justify-end gap-2 border-b border-[color:var(--border)] bg-[color:var(--panel)] px-3 max-sm:fixed max-sm:inset-x-2 max-sm:top-14 max-sm:z-30 max-sm:rounded-lg max-sm:border max-sm:shadow-lg"
+      className="flex shrink-0 flex-col gap-1.5 border-b border-[color:var(--border)] bg-[color:var(--panel)] px-3 py-2 max-sm:fixed max-sm:inset-x-2 max-sm:top-14 max-sm:z-30 max-sm:rounded-lg max-sm:border max-sm:shadow-lg"
     >
-      <label className="flex min-w-0 flex-1 items-center gap-2 rounded-md border border-[color:var(--border)] bg-[color:var(--bg)] focus-within:ring-2 focus-within:ring-[color:var(--accent)] sm:max-w-md">
+    <div className="flex items-center justify-end gap-2">
+      <button
+        type="button"
+        className={iconButton}
+        aria-expanded={replaceOpen}
+        aria-label={replaceOpen ? "Hide replace" : "Show replace"}
+        title={replaceOpen ? "Hide replace" : "Replace"}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => onReplaceOpenChange(!replaceOpen)}
+      >
+        <span
+          aria-hidden="true"
+          className={`text-xs transition-transform ${replaceOpen ? "rotate-90" : ""}`}
+        >
+          ▶
+        </span>
+      </button>
+      <label className={field}>
         <span className="sr-only">Find in document</span>
         <span className="pointer-events-none ml-2 text-[color:var(--muted)]">
           <SearchIcon />
@@ -88,9 +192,29 @@ export default function SearchBar({
           placeholder="Find in document"
           className="min-w-0 flex-1 bg-transparent py-1.5 text-sm text-[color:var(--text)] outline-none placeholder:text-[color:var(--muted)]"
         />
-        <kbd className="mr-1 hidden rounded border border-[color:var(--border)] px-1.5 py-0.5 text-[10px] font-medium text-[color:var(--muted)] sm:inline">
-          {modKey} F
-        </kbd>
+        <span className="mr-1 flex items-center gap-0.5">
+          <OptionToggle
+            pressed={options.matchCase}
+            label="Match case"
+            onToggle={() => toggle("matchCase")}
+          >
+            Aa
+          </OptionToggle>
+          <OptionToggle
+            pressed={options.wholeWord}
+            label="Whole word"
+            onToggle={() => toggle("wholeWord")}
+          >
+            <span className="underline decoration-1 underline-offset-2">ab</span>
+          </OptionToggle>
+          <OptionToggle
+            pressed={options.regexp}
+            label="Regular expression"
+            onToggle={() => toggle("regexp")}
+          >
+            .*
+          </OptionToggle>
+        </span>
       </label>
       <span
         role="status"
@@ -135,6 +259,48 @@ export default function SearchBar({
           </span>
         </button>
       </div>
+    </div>
+    {replaceOpen && (
+      <div className="flex items-center justify-end gap-2 pl-10">
+        <label className={field}>
+          <span className="sr-only">Replace with</span>
+          <input
+            ref={replaceRef}
+            type="text"
+            value={replaceText}
+            onChange={(event) => onReplaceTextChange(event.target.value)}
+            onKeyDown={handleReplaceKeyDown}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder={canReplace ? "Replace with" : "Show the editor to replace"}
+            disabled={!canReplace}
+            className="min-w-0 flex-1 bg-transparent px-2 py-1.5 text-sm text-[color:var(--text)] outline-none placeholder:text-[color:var(--muted)] disabled:cursor-not-allowed"
+          />
+        </label>
+        <div className="flex min-w-[calc(5rem+6.5rem)] items-center justify-end gap-1">
+          <button
+            type="button"
+            className={textButton}
+            disabled={!canReplace || !hasMatches}
+            title="Replace (Enter)"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={onReplace}
+          >
+            Replace
+          </button>
+          <button
+            type="button"
+            className={textButton}
+            disabled={!canReplace || !hasMatches}
+            title={`Replace all (${modKey}+Enter)`}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={onReplaceAll}
+          >
+            Replace all
+          </button>
+        </div>
+      </div>
+    )}
     </div>
   );
 }

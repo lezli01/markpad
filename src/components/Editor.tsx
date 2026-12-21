@@ -57,7 +57,11 @@ import {
   documentSearchExtension,
   getDocumentSearchStatus,
   moveDocumentSearch,
+  replaceAllDocumentMatches,
+  replaceDocumentMatch,
   setDocumentSearch,
+  DEFAULT_SEARCH_OPTIONS,
+  type SearchOptions,
   type SearchStatus,
 } from "../lib/documentSearch";
 
@@ -69,7 +73,11 @@ export type EditorHandle = {
   format(action: FormatAction): void;
   runDataAction(action: DataAction): void;
   /** Select the match nearest the caret, or nearest `fromLine` when given. */
-  search(query: string, fromLine?: number): SearchStatus;
+  search(query: string, fromLine?: number, options?: SearchOptions): SearchStatus;
+  /** Replace the selected match and move on; see replaceDocumentMatch. */
+  replace(replacement: string): SearchStatus;
+  /** Replace every match; returns how many. */
+  replaceAll(replacement: string): number;
   findNext(): SearchStatus;
   findPrevious(): SearchStatus;
   clearSearch(): void;
@@ -100,6 +108,7 @@ type EditorProps = {
   onDataActionResult?: (error: string | null) => void;
   /** Active app-level query, reapplied after an external document replacement. */
   searchQuery?: string;
+  searchOptions?: SearchOptions;
   /** Keeps the find bar's match counter in sync while the document changes. */
   onSearchResultChange?: (status: SearchStatus) => void;
   /** Fired on every scroll of the editor, user-driven or programmatic. */
@@ -361,6 +370,7 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
     onActiveFormatsChange,
     onDataActionResult,
     searchQuery,
+    searchOptions = DEFAULT_SEARCH_OPTIONS,
     onSearchResultChange,
     onScroll,
     spellcheck = false,
@@ -401,9 +411,11 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
     onDataActionResultRef.current = onDataActionResult;
   }, [onDataActionResult]);
 
+  const searchOptionsRef = useRef(searchOptions);
   useEffect(() => {
     searchQueryRef.current = searchQuery;
-  }, [searchQuery]);
+    searchOptionsRef.current = searchOptions;
+  }, [searchQuery, searchOptions]);
 
   useEffect(() => {
     onSearchResultChangeRef.current = onSearchResultChange;
@@ -583,15 +595,24 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
         // A toolbar click moves focus to the button; return it to the document.
         view.focus();
       },
-      search: (query, fromLine) => {
+      search: (query, fromLine, options) => {
         const view = viewRef.current;
         if (!view) return { current: 0, total: 0 };
+        if (options) searchOptionsRef.current = options;
         if (fromLine !== undefined) {
           const { doc } = view.state;
           const line = Math.min(doc.lines, Math.max(1, Math.floor(fromLine)));
           view.dispatch({ selection: { anchor: doc.line(line).from } });
         }
-        return setDocumentSearch(view, query);
+        return setDocumentSearch(view, query, true, searchOptionsRef.current);
+      },
+      replace: (replacement) => {
+        const view = viewRef.current;
+        return view ? replaceDocumentMatch(view, replacement) : { current: 0, total: 0 };
+      },
+      replaceAll: (replacement) => {
+        const view = viewRef.current;
+        return view ? replaceAllDocumentMatches(view, replacement) : 0;
       },
       findNext: () => {
         const view = viewRef.current;
@@ -733,7 +754,12 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
       emitActiveFormats(view.state);
       if (searchQueryRef.current) {
         onSearchResultChangeRef.current?.(
-          setDocumentSearch(view, searchQueryRef.current),
+          setDocumentSearch(
+            view,
+            searchQueryRef.current,
+            true,
+            searchOptionsRef.current,
+          ),
         );
       }
     } else if (stateLanguage(view.state) !== language) {

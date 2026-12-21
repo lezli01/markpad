@@ -67,8 +67,11 @@ import {
   type DocumentLanguage,
 } from "./lib/documentLanguage";
 import {
+  DEFAULT_SEARCH_OPTIONS,
   EMPTY_SEARCH_STATUS,
   isDocumentSearchShortcut,
+  isReplaceShortcut,
+  type SearchOptions,
   type SearchStatus,
 } from "./lib/documentSearch";
 import {
@@ -260,6 +263,10 @@ function EmptyState({ modKey }: { modKey: string }) {
   );
 }
 
+const isMacPlatform =
+  typeof navigator !== "undefined" &&
+  /mac/i.test(navigator.platform || navigator.userAgent || "");
+
 function App() {
   const [items, setItems] = useState<RecentItem[]>([]);
   const [activeId, setActiveId] = useState<ItemId | null>(null);
@@ -284,6 +291,12 @@ function App() {
   const [searchStatus, setSearchStatus] = useState<SearchStatus>(
     EMPTY_SEARCH_STATUS,
   );
+  const [searchOptions, setSearchOptions] = useState<SearchOptions>(
+    DEFAULT_SEARCH_OPTIONS,
+  );
+  const [replaceOpen, setReplaceOpen] = useState(false);
+  const [replaceText, setReplaceText] = useState("");
+  const [replaceFocusRequest, setReplaceFocusRequest] = useState(0);
   const [workspaceRoot, setWorkspaceRoot] = useState<string | null>(null);
   const [workspaceSearchScope, setWorkspaceSearchScope] =
     useState<WorkspaceSearchScope>(DEFAULT_WORKSPACE_SEARCH_SCOPE);
@@ -1162,7 +1175,9 @@ function App() {
     flushSync(() => setViewMode(mode));
     persistViewMode(mode);
     const pane = toPreview ? previewRef.current : editorRef.current;
-    setSearchStatus(pane?.search(searchQuery, line) ?? EMPTY_SEARCH_STATUS);
+    setSearchStatus(
+      pane?.search(searchQuery, line, searchOptions) ?? EMPTY_SEARCH_STATUS,
+    );
   }
 
   function handleOpenSearch() {
@@ -1174,14 +1189,53 @@ function App() {
         ? selected || searchQuery
         : searchQuery;
     setSearchQuery(nextQuery);
-    setSearchStatus(pane?.search(nextQuery) ?? EMPTY_SEARCH_STATUS);
+    setSearchStatus(
+      pane?.search(nextQuery, undefined, searchOptions) ?? EMPTY_SEARCH_STATUS,
+    );
     setSearchItemId(activeItem.id);
     setSearchFocusRequest((request) => request + 1);
   }
 
+  function handleOpenReplace() {
+    if (activeItem === null) return;
+    handleOpenSearch();
+    setReplaceOpen(true);
+    // After the find field took focus, move it on to the replace field.
+    setReplaceFocusRequest((request) => request + 1);
+  }
+
   function handleSearchQueryChange(next: string) {
     setSearchQuery(next);
-    setSearchStatus(searchPane()?.search(next) ?? EMPTY_SEARCH_STATUS);
+    setSearchStatus(
+      searchPane()?.search(next, undefined, searchOptions) ??
+        EMPTY_SEARCH_STATUS,
+    );
+  }
+
+  function handleSearchOptionsChange(next: SearchOptions) {
+    setSearchOptions(next);
+    setSearchStatus(
+      searchPane()?.search(searchQuery, undefined, next) ??
+        EMPTY_SEARCH_STATUS,
+    );
+  }
+
+  // Replacing always happens in the editor: it is the source. (The search bar
+  // disables it while only the preview is showing.)
+  function handleReplace() {
+    if (previewOnly) return;
+    setSearchStatus(
+      editorRef.current?.replace(replaceText) ?? EMPTY_SEARCH_STATUS,
+    );
+  }
+
+  function handleReplaceAll() {
+    if (previewOnly) return;
+    editorRef.current?.replaceAll(replaceText);
+    setSearchStatus(
+      editorRef.current?.search(searchQuery, undefined, searchOptions) ??
+        EMPTY_SEARCH_STATUS,
+    );
   }
 
   function handleFindNext() {
@@ -1399,6 +1453,7 @@ function App() {
   const handleOpenFileRef = useRef(handleOpenFile);
   const handleToggleSidebarRef = useRef(handleToggleSidebar);
   const handleOpenSearchRef = useRef(handleOpenSearch);
+  const handleOpenReplaceRef = useRef(handleOpenReplace);
   const handleOpenWorkspaceSearchRef = useRef(handleOpenWorkspaceSearch);
   const handleToggleOutlineRef = useRef(handleToggleOutline);
   const handleCloseSearchRef = useRef(handleCloseSearch);
@@ -1410,6 +1465,7 @@ function App() {
     handleOpenFileRef.current = handleOpenFile;
     handleToggleSidebarRef.current = handleToggleSidebar;
     handleOpenSearchRef.current = handleOpenSearch;
+    handleOpenReplaceRef.current = handleOpenReplace;
     handleOpenWorkspaceSearchRef.current = handleOpenWorkspaceSearch;
     handleToggleOutlineRef.current = handleToggleOutline;
     handleCloseSearchRef.current = handleCloseSearch;
@@ -1461,6 +1517,12 @@ function App() {
         handleOpenWorkspaceSearchRef.current();
         return;
       }
+      if (isReplaceShortcut(e, isMacPlatform)) {
+        e.preventDefault();
+        e.stopPropagation();
+        handleOpenReplaceRef.current();
+        return;
+      }
       if (isDocumentSearchShortcut(e)) {
         e.preventDefault();
         e.stopPropagation();
@@ -1510,10 +1572,7 @@ function App() {
     items.find((t) => t.id === pendingRemove) ?? null;
   const pendingRemoveName = pendingRemoveItem?.name ?? "Untitled";
 
-  const isMac =
-    typeof navigator !== "undefined" &&
-    /mac/i.test(navigator.platform || navigator.userAgent || "");
-  const modKey = isMac ? "⌘" : "Ctrl";
+  const modKey = isMacPlatform ? "⌘" : "Ctrl";
 
   return (
     <div className="h-screen w-screen flex overflow-hidden bg-[color:var(--bg)] text-[color:var(--text)]">
@@ -1647,6 +1706,15 @@ function App() {
               onFindPrevious={handleFindPrevious}
               onSearchResultChange={setSearchStatus}
               onCloseSearch={handleCloseSearch}
+              searchOptions={searchOptions}
+              onSearchOptionsChange={handleSearchOptionsChange}
+              replaceOpen={replaceOpen}
+              onReplaceOpenChange={setReplaceOpen}
+              replaceText={replaceText}
+              onReplaceTextChange={setReplaceText}
+              onReplace={handleReplace}
+              onReplaceAll={handleReplaceAll}
+              replaceFocusRequest={replaceFocusRequest}
               allowRemoteImages={remoteImages}
               editorRef={editorRef}
               previewRef={previewRef}
