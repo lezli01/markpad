@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useMemo,
   useRef,
   useState,
   type RefObject,
@@ -9,6 +10,10 @@ import Preview, { type PreviewHandle } from "./Preview";
 import FormatToolbar from "./FormatToolbar";
 import DataToolbar from "./DataToolbar";
 import SearchBar from "./SearchBar";
+import GoToLineBar from "./GoToLineBar";
+import StatusBar, { type CursorInfo } from "./StatusBar";
+import type { TextFormat } from "../lib/textFormat";
+import type { GoToTarget } from "../lib/textStats";
 import type { FormatAction } from "../lib/formatActions";
 import type { DataAction } from "../lib/dataActions";
 import {
@@ -55,6 +60,14 @@ type WorkspaceProps = {
   onReplace: () => void;
   onReplaceAll: () => void;
   replaceFocusRequest: number;
+  format: TextFormat;
+  onFormatChange: (format: TextFormat) => void;
+  goToOpen: boolean;
+  goToFocusRequest: number;
+  onOpenGoTo: () => void;
+  onCloseGoTo: () => void;
+  spellcheck: boolean;
+  fontSize: number;
   /** Whether the preview fetches images from the web. */
   allowRemoteImages: boolean;
   /** Ref objects (not callback refs): scroll sync reads both handles here. */
@@ -119,11 +132,36 @@ export default function Workspace({
   onReplace,
   onReplaceAll,
   replaceFocusRequest,
+  format,
+  onFormatChange,
+  goToOpen,
+  goToFocusRequest,
+  onOpenGoTo,
+  onCloseGoTo,
+  spellcheck,
+  fontSize,
   allowRemoteImages,
   editorRef,
   previewRef,
 }: WorkspaceProps) {
   const [activeFormats, setActiveFormats] = useState<FormatAction[]>([]);
+  const [cursor, setCursor] = useState<CursorInfo | null>(null);
+  const lineCount = useMemo(() => {
+    let lines = 1;
+    for (let i = text.indexOf("\n"); i !== -1; i = text.indexOf("\n", i + 1)) lines++;
+    return lines;
+  }, [text]);
+
+  // In preview-only mode the hidden editor still moves, but the reader is
+  // looking at the preview, so that is what scrolls.
+  function handleGoTo(target: GoToTarget) {
+    onCloseGoTo();
+    if (viewMode === "preview" && !isData) {
+      previewRef?.current?.revealLine(target.line);
+    } else {
+      editorRef?.current?.goTo(target.line, target.column);
+    }
+  }
 
   // Data documents (JSON, YAML, XML) are editor-only: the markdown preview would render
   // the buffer as markdown garbage, so it is never mounted and the view mode is
@@ -224,6 +262,14 @@ export default function Workspace({
           replaceFocusRequest={replaceFocusRequest}
         />
       )}
+      {goToOpen && (
+        <GoToLineBar
+          lineCount={lineCount}
+          focusRequest={goToFocusRequest}
+          onGo={handleGoTo}
+          onClose={onCloseGoTo}
+        />
+      )}
       <div className={layoutClass}>
         <section
           className={`${pane}${editorHidden ? " hidden" : ""}`}
@@ -286,6 +332,9 @@ export default function Workspace({
                 searchOpen && !editorHidden ? onSearchResultChange : undefined
               }
               onScroll={handleEditorScroll}
+              onCursorChange={setCursor}
+              spellcheck={spellcheck}
+              fontSize={fontSize}
             />
           </div>
         </section>
@@ -314,6 +363,15 @@ export default function Workspace({
           </section>
         )}
       </div>
+      <StatusBar
+        text={text}
+        cursor={cursor}
+        showWords={!isData}
+        format={format}
+        onFormatChange={onFormatChange}
+        onGoToLine={onOpenGoTo}
+        modKey={modKey}
+      />
     </div>
   );
 }

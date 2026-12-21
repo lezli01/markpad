@@ -86,7 +86,9 @@ import {
 } from "./lib/workspaceSearch";
 import {
   getAutoSave,
+  getEditorFontSize,
   getRemoteImages,
+  getSpellcheck,
   getSidebarCollapsed,
   getSidebarWidth,
   getTheme,
@@ -278,6 +280,10 @@ function App() {
   const [theme, setThemeState] = useState<Theme>(() => getTheme());
   const [autoSave, setAutoSaveState] = useState<boolean>(() => getAutoSave());
   const [remoteImages] = useState<boolean>(() => getRemoteImages());
+  const [spellcheck] = useState<boolean>(() => getSpellcheck());
+  const [editorFontSize] = useState<number>(() => getEditorFontSize());
+  const [goToOpen, setGoToOpen] = useState(false);
+  const [goToFocusRequest, setGoToFocusRequest] = useState(0);
   const [sidebarWidth, setSidebarWidth] = useState<number>(() =>
     getSidebarWidth(),
   );
@@ -1411,6 +1417,22 @@ function App() {
     );
   }
 
+  // Encoding / BOM / line endings from the status bar. Like an edit, it makes
+  // the item unsaved; the next save writes the file in the new form.
+  function handleSetFormat(format: TextFormat) {
+    const id = activeIdRef.current;
+    if (id === null) return;
+    setItems((list) =>
+      list.map((t) => (t.id === id ? { ...t, format } : t)),
+    );
+  }
+
+  function handleOpenGoTo() {
+    if (activeItem === null) return;
+    setGoToOpen(true);
+    setGoToFocusRequest((request) => request + 1);
+  }
+
   function handleToggleTheme() {
     const next: Theme = theme === "light" ? "dark" : "light";
     setThemeState(next);
@@ -1454,6 +1476,7 @@ function App() {
   const handleToggleSidebarRef = useRef(handleToggleSidebar);
   const handleOpenSearchRef = useRef(handleOpenSearch);
   const handleOpenReplaceRef = useRef(handleOpenReplace);
+  const handleOpenGoToRef = useRef(handleOpenGoTo);
   const handleOpenWorkspaceSearchRef = useRef(handleOpenWorkspaceSearch);
   const handleToggleOutlineRef = useRef(handleToggleOutline);
   const handleCloseSearchRef = useRef(handleCloseSearch);
@@ -1466,6 +1489,7 @@ function App() {
     handleToggleSidebarRef.current = handleToggleSidebar;
     handleOpenSearchRef.current = handleOpenSearch;
     handleOpenReplaceRef.current = handleOpenReplace;
+    handleOpenGoToRef.current = handleOpenGoTo;
     handleOpenWorkspaceSearchRef.current = handleOpenWorkspaceSearch;
     handleToggleOutlineRef.current = handleToggleOutline;
     handleCloseSearchRef.current = handleCloseSearch;
@@ -1527,6 +1551,13 @@ function App() {
         e.preventDefault();
         e.stopPropagation();
         handleOpenSearchRef.current();
+        return;
+      }
+      // Ctrl+G on every platform: on macOS ⌘G is "find next" by convention.
+      if (e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "g") {
+        e.preventDefault();
+        e.stopPropagation();
+        handleOpenGoToRef.current();
         return;
       }
       const mod = e.ctrlKey || e.metaKey;
@@ -1715,6 +1746,14 @@ function App() {
               onReplace={handleReplace}
               onReplaceAll={handleReplaceAll}
               replaceFocusRequest={replaceFocusRequest}
+              format={activeItem.format}
+              onFormatChange={handleSetFormat}
+              goToOpen={goToOpen}
+              goToFocusRequest={goToFocusRequest}
+              onOpenGoTo={handleOpenGoTo}
+              onCloseGoTo={() => setGoToOpen(false)}
+              spellcheck={spellcheck}
+              fontSize={editorFontSize}
               allowRemoteImages={remoteImages}
               editorRef={editorRef}
               previewRef={previewRef}

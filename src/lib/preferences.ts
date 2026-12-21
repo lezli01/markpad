@@ -13,6 +13,8 @@ const SIDEBAR_COLLAPSED_KEY = "markpad.sidebarCollapsed";
 const UPDATE_CHECK_KEY = "markpad.updateCheck";
 const SKIPPED_UPDATE_KEY = "markpad.skippedUpdate";
 const REMOTE_IMAGES_KEY = "markpad.remoteImages";
+const SPELLCHECK_KEY = "markpad.spellcheck";
+const FONT_SIZE_KEY = "markpad.editorFontSize";
 
 // The recents sidebar can be dragged between these bounds; the default sits
 // comfortably for typical filenames without crowding the editor.
@@ -210,5 +212,50 @@ export function setRemoteImages(on: boolean): void {
     window.localStorage.setItem(REMOTE_IMAGES_KEY, on ? "on" : "off");
   } catch (err) {
     console.warn("Failed to persist remote images preference:", err);
+  }
+}
+
+/** Spell checking of Markdown prose in the editor. On unless turned off. */
+export function getSpellcheck(): boolean {
+  try {
+    return window.localStorage.getItem(SPELLCHECK_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+export function setSpellcheck(on: boolean): void {
+  try {
+    window.localStorage.setItem(SPELLCHECK_KEY, on ? "on" : "off");
+  } catch (err) {
+    console.warn("Failed to persist spell check preference:", err);
+  }
+}
+
+export const FONT_SIZE_MIN = 10;
+export const FONT_SIZE_MAX = 28;
+export const FONT_SIZE_DEFAULT = 14;
+
+export function clampFontSize(px: number): number {
+  if (!Number.isFinite(px)) return FONT_SIZE_DEFAULT;
+  return Math.min(FONT_SIZE_MAX, Math.max(FONT_SIZE_MIN, Math.round(px)));
+}
+
+/** Editor text size in px. */
+export function getEditorFontSize(): number {
+  try {
+    const stored = window.localStorage.getItem(FONT_SIZE_KEY);
+    if (stored !== null) return clampFontSize(Number.parseInt(stored, 10));
+  } catch {
+    // fall through to default
+  }
+  return FONT_SIZE_DEFAULT;
+}
+
+export function setEditorFontSize(px: number): void {
+  try {
+    window.localStorage.setItem(FONT_SIZE_KEY, String(clampFontSize(px)));
+  } catch (err) {
+    console.warn("Failed to persist editor font size preference:", err);
   }
 }

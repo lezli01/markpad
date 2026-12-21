@@ -47,6 +47,7 @@ import {
 import { runDataAction, type DataAction } from "../lib/dataActions";
 import { toggleTaskInLine } from "../lib/markdownExtensions";
 import { linkForPaste } from "../lib/pasteLink";
+import type { CursorInfo } from "./StatusBar";
 import { jsonTypingExtensions } from "../lib/jsonAutoEdit";
 import { xmlDiagnostics } from "../lib/xmlActions";
 import { xmlTypingExtensions } from "../lib/xmlAutoEdit";
@@ -95,6 +96,8 @@ export type EditorHandle = {
   scrollToSyncLine(line: number): void;
   /** Flip the `[ ]` / `[x]` of the task list item on a 1-based line. */
   toggleTask(lineNumber: number): void;
+  /** Put the caret at a 1-based line and column (both clamped) and centre it. */
+  goTo(lineNumber: number, column: number): void;
 };
 
 type EditorProps = {
@@ -113,6 +116,8 @@ type EditorProps = {
   onSearchResultChange?: (status: SearchStatus) => void;
   /** Fired on every scroll of the editor, user-driven or programmatic. */
   onScroll?: () => void;
+  /** Caret position and selection size, for the status bar. */
+  onCursorChange?: (cursor: CursorInfo) => void;
   /** Browser spell checking, for Markdown prose only. */
   spellcheck?: boolean;
   /** Editor text size in px. */
@@ -375,9 +380,14 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
     onScroll,
     spellcheck = false,
     fontSize = 14,
+    onCursorChange,
   },
   ref,
 ) {
+  const onCursorChangeRef = useRef(onCursorChange);
+  useEffect(() => {
+    onCursorChangeRef.current = onCursorChange;
+  }, [onCursorChange]);
   const spellcheckRef = useRef(spellcheck);
   const fontSizeRef = useRef(fontSize);
   useEffect(() => {
@@ -438,6 +448,16 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
     if (key === lastActiveKeyRef.current) return;
     lastActiveKeyRef.current = key;
     cb(active);
+  }, []);
+
+  const emitCursor = useCallback((state: EditorState) => {
+    const cb = onCursorChangeRef.current;
+    if (!cb) return;
+    const head = state.selection.main.head;
+    const line = state.doc.lineAt(head);
+    let selected = 0;
+    for (const range of state.selection.ranges) selected += range.to - range.from;
+    cb({ line: line.number, column: head - line.from + 1, selected });
   }, []);
 
   const dispatchDataAction = useCallback(
@@ -555,6 +575,7 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
               onChangeRef.current(update.state.doc.toString());
             }
             if (update.docChanged || update.selectionSet) {
+              emitCursor(update.state);
               emitActiveFormats(update.state);
               onSearchResultChangeRef.current?.(
                 getDocumentSearchStatus(update.state),
@@ -563,7 +584,7 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
           }),
         ],
       }),
-    [emitActiveFormats, languageExtensions],
+    [emitActiveFormats, emitCursor, languageExtensions],
   );
 
   useImperativeHandle(
@@ -572,6 +593,7 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
       getState: () => viewRef.current!.state,
       setState: (state) => {
         viewRef.current!.setState(state);
+        emitCursor(viewRef.current!.state);
         // The snapshot may predate a preference change.
         applyPreferences(viewRef.current!);
         emitActiveFormats(viewRef.current!.state);
@@ -695,6 +717,18 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
         // height exactly at the top edge.
         view.scrollDOM.scrollTop += target - current;
       },
+      goTo: (lineNumber, column) => {
+        const view = viewRef.current;
+        if (!view) return;
+        const { doc } = view.state;
+        const line = doc.line(Math.min(doc.lines, Math.max(1, lineNumber)));
+        const pos = line.from + Math.min(line.length, Math.max(0, column - 1));
+        view.dispatch({
+          selection: { anchor: pos },
+          effects: EditorView.scrollIntoView(pos, { y: "center" }),
+        });
+        view.focus();
+      },
       toggleTask: (lineNumber) => {
         const view = viewRef.current;
         if (!view || lineNumber < 1 || lineNumber > view.state.doc.lines) return;
@@ -710,7 +744,7 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
         });
       },
     }),
-    [emitActiveFormats, dispatchDataAction, applyPreferences],
+    [emitActiveFormats, emitCursor, dispatchDataAction, applyPreferences],
   );
 
   useEffect(() => {
@@ -722,6 +756,7 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
     });
     viewRef.current = view;
     emitActiveFormats(view.state);
+    emitCursor(view.state);
 
     // `scroll` does not bubble, so it is listened for on CodeMirror's own
     // scroller rather than routed through the view's dom event handlers.
@@ -752,6 +787,7 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
     if (view.state.doc.toString() !== value) {
       view.setState(buildState(value, language));
       emitActiveFormats(view.state);
+      emitCursor(view.state);
       if (searchQueryRef.current) {
         onSearchResultChangeRef.current?.(
           setDocumentSearch(
@@ -775,7 +811,7 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
       // update listener won't re-emit; do it here (markdown -> [] and back).
       emitActiveFormats(view.state);
     }
-  }, [value, language, buildState, languageExtensions, emitActiveFormats]);
+  }, [value, language, buildState, languageExtensions, emitActiveFormats, emitCursor]);
 
   useEffect(() => {
     const view = viewRef.current;
