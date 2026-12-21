@@ -14,6 +14,8 @@ type ToolbarProps = {
   searchEnabled: boolean;
   workspaceSearchOpen: boolean;
   outlineOpen: boolean;
+  filesOpen: boolean;
+  onToggleFiles: () => void;
   modKey: string;
   onToggleSidebar: () => void;
   onNewFile: () => void;
@@ -47,6 +49,25 @@ const iconButton =
   "inline-flex items-center justify-center rounded-md p-1.5 text-[color:var(--muted)] bg-transparent hover:text-[color:var(--text)] hover:bg-[color:var(--hover)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)] transition-colors disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent disabled:hover:text-[color:var(--muted)]";
 
 const toolbarDivider = "mx-1 h-6 w-px bg-[color:var(--border)]";
+
+function FolderTreeIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      width="16"
+      height="16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M3 6a2 2 0 0 1 2-2h3.5l2 2H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+      <path d="M8 11h8M8 15h5" />
+    </svg>
+  );
+}
 
 function NewFileIcon() {
   return (
@@ -242,6 +263,8 @@ export default function Toolbar({
   searchEnabled,
   workspaceSearchOpen,
   outlineOpen,
+  filesOpen,
+  onToggleFiles,
   modKey,
   onToggleSidebar,
   onNewFile,
@@ -273,6 +296,19 @@ export default function Toolbar({
         <PanelLeftIcon />
       </button>
       <span className={toolbarDivider} aria-hidden="true" />
+      <button
+        type="button"
+        className={`${iconButton}${
+          filesOpen ? " bg-[color:var(--accent-soft)] text-[color:var(--accent)]" : ""
+        }`}
+        aria-label={`Files (${modKey}+Shift+E)`}
+        aria-keyshortcuts="Control+Shift+E Meta+Shift+E"
+        aria-pressed={filesOpen}
+        title={`Files (${modKey}+Shift+E)`}
+        onClick={onToggleFiles}
+      >
+        <FolderTreeIcon />
+      </button>
       <button
         type="button"
         className={`${iconButton}${

@@ -42,7 +42,8 @@ pub fn run() {
             launch_files::stat_text_file_by_path,
             session::load_session,
             session::save_session,
-            workspace_search::search_workspace
+            workspace_search::search_workspace,
+            workspace_search::list_directory
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

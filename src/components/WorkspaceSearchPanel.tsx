@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   countWorkspaceSearchMatches,
+  type WorkspaceSearchOptions,
   type WorkspaceSearchFile,
   type WorkspaceSearchScope,
   type WorkspaceSearchStatus,
@@ -21,7 +22,44 @@ type WorkspaceSearchPanelProps = {
   onSearch: () => void;
   onSelectResult: (file: WorkspaceSearchFile, lineNumber: number) => void;
   onClose: () => void;
+  options: WorkspaceSearchOptions;
+  onOptionsChange: (options: WorkspaceSearchOptions) => void;
+  replaceText: string;
+  onReplaceTextChange: (text: string) => void;
+  /** Replace every match in every result file; edits land as unsaved changes. */
+  onReplaceAll: () => void;
 };
+
+const toggleButton =
+  "inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded px-1 text-[11px] font-semibold text-[color:var(--muted)] transition-colors hover:bg-[color:var(--hover)] hover:text-[color:var(--text)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)] aria-pressed:bg-[color:var(--accent-soft)] aria-pressed:text-[color:var(--accent)]";
+
+const smallField =
+  "w-full rounded-md border border-[color:var(--border)] bg-[color:var(--bg)] px-2.5 py-1.5 text-xs text-[color:var(--text)] outline-none placeholder:text-[color:var(--muted)] focus:border-[color:var(--accent)] focus:ring-1 focus:ring-[color:var(--accent)]";
+
+function OptionToggle({
+  pressed,
+  label,
+  onToggle,
+  children,
+}: {
+  pressed: boolean;
+  label: string;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      className={toggleButton}
+      aria-pressed={pressed}
+      aria-label={label}
+      title={label}
+      onClick={onToggle}
+    >
+      {children}
+    </button>
+  );
+}
 
 const iconButton =
   "inline-flex size-7 items-center justify-center rounded-md text-[color:var(--muted)] transition-colors hover:bg-[color:var(--hover)] hover:text-[color:var(--text)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)]";
@@ -138,8 +176,19 @@ export default function WorkspaceSearchPanel({
   onSearch,
   onSelectResult,
   onClose,
+  options,
+  onOptionsChange,
+  replaceText,
+  onReplaceTextChange,
+  onReplaceAll,
 }: WorkspaceSearchPanelProps) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const [replaceOpen, setReplaceOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(
+    () => options.include !== "" || options.exclude !== "",
+  );
+  const toggle = (key: "matchCase" | "wholeWord" | "regexp") =>
+    onOptionsChange({ ...options, [key]: !options[key] });
   const totalMatches = useMemo(
     () => countWorkspaceSearchMatches(files),
     [files],
@@ -257,6 +306,23 @@ export default function WorkspaceSearchPanel({
           </div>
         )}
 
+        <div className="flex items-start gap-1">
+        <button
+          type="button"
+          className={`${toggleButton} mt-1.5`}
+          aria-expanded={replaceOpen}
+          aria-label={replaceOpen ? "Hide replace" : "Show replace"}
+          title={replaceOpen ? "Hide replace" : "Replace"}
+          onClick={() => setReplaceOpen((open) => !open)}
+        >
+          <span
+            aria-hidden="true"
+            className={`text-[9px] transition-transform ${replaceOpen ? "rotate-90" : ""}`}
+          >
+            ▶
+          </span>
+        </button>
+        <div className="min-w-0 flex-1 space-y-1.5">
         <form
           className="flex items-stretch overflow-hidden rounded-md border border-[color:var(--border)] bg-[color:var(--bg)] focus-within:border-[color:var(--accent)] focus-within:ring-1 focus-within:ring-[color:var(--accent)]"
           onSubmit={(event) => {
@@ -287,14 +353,93 @@ export default function WorkspaceSearchPanel({
             onChange={(event) => onQueryChange(event.target.value)}
             className="min-w-0 flex-1 bg-transparent px-2.5 py-2 text-sm text-[color:var(--text)] outline-none placeholder:text-[color:var(--muted)] disabled:cursor-not-allowed disabled:opacity-60"
           />
-          <button
-            type="submit"
-            disabled={!canSearch}
-            className="border-l border-[color:var(--border)] px-2.5 text-xs font-semibold text-[color:var(--accent)] transition-colors hover:bg-[color:var(--accent-soft)] focus:outline-none focus-visible:bg-[color:var(--accent-soft)] disabled:cursor-not-allowed disabled:text-[color:var(--muted)] disabled:opacity-55"
-          >
-            {searching ? "Searching…" : "Search"}
-          </button>
+          <span className="flex items-center gap-0.5 pr-1">
+            <OptionToggle
+              pressed={options.matchCase}
+              label="Match case"
+              onToggle={() => toggle("matchCase")}
+            >
+              Aa
+            </OptionToggle>
+            <OptionToggle
+              pressed={options.wholeWord}
+              label="Whole word"
+              onToggle={() => toggle("wholeWord")}
+            >
+              <span className="underline decoration-1 underline-offset-2">ab</span>
+            </OptionToggle>
+            <OptionToggle
+              pressed={options.regexp}
+              label="Regular expression"
+              onToggle={() => toggle("regexp")}
+            >
+              .*
+            </OptionToggle>
+          </span>
+          {/* Results follow typing; Enter searches at once. */}
+          <button type="submit" hidden disabled={!canSearch} />
         </form>
+        {replaceOpen && (
+          <div className="flex gap-1">
+            <input
+              type="text"
+              value={replaceText}
+              onChange={(event) => onReplaceTextChange(event.target.value)}
+              placeholder="Replace with"
+              aria-label="Replace with"
+              autoComplete="off"
+              spellCheck={false}
+              className={smallField}
+            />
+            <button
+              type="button"
+              disabled={!searched || files.length === 0}
+              onClick={onReplaceAll}
+              title="Replace every match; files open with the changes unsaved"
+              className="shrink-0 rounded-md px-2 text-xs font-semibold text-[color:var(--accent)] transition-colors hover:bg-[color:var(--accent-soft)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)] disabled:cursor-not-allowed disabled:text-[color:var(--muted)] disabled:opacity-55"
+            >
+              Replace all
+            </button>
+          </div>
+        )}
+        {scope === "folder" && (
+          <>
+            <button
+              type="button"
+              aria-expanded={filtersOpen}
+              onClick={() => setFiltersOpen((open) => !open)}
+              className="text-[11px] text-[color:var(--muted)] hover:text-[color:var(--text)] focus:outline-none focus-visible:underline"
+            >
+              {filtersOpen ? "Hide file filters" : "Filter files…"}
+            </button>
+            {filtersOpen && (
+              <div className="space-y-1.5">
+                <input
+                  type="text"
+                  value={options.include}
+                  onChange={(e) => onOptionsChange({ ...options, include: e.target.value })}
+                  placeholder="Files to include, e.g. docs/**, *.md"
+                  aria-label="Files to include"
+                  autoComplete="off"
+                  spellCheck={false}
+                  className={smallField}
+                />
+                <input
+                  type="text"
+                  value={options.exclude}
+                  onChange={(e) => onOptionsChange({ ...options, exclude: e.target.value })}
+                  placeholder="Files to exclude, e.g. drafts/**"
+                  aria-label="Files to exclude"
+                  autoComplete="off"
+                  spellCheck={false}
+                  className={smallField}
+                />
+              </div>
+            )}
+          </>
+        )}
+        </div>
+        </div>
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -354,8 +499,8 @@ export default function WorkspaceSearchPanel({
         ) : !searched ? (
           <div className="px-5 py-8 text-center text-xs leading-relaxed text-[color:var(--muted)]">
             {scope === "openFiles"
-              ? "Type a word or phrase, then press Enter to search the current contents of every open file."
-              : "Type a word or phrase, then press Enter to search every supported file in this folder."}
+              ? "Type to search the current contents of every open file."
+              : "Type to search every supported file in this folder."}
           </div>
         ) : (
           <div className="pb-3">

@@ -16,6 +16,7 @@ import ExternalChangeBanner from "./components/ExternalChangeBanner";
 import RecentsPanel, { type RecentEntry } from "./components/RecentsPanel";
 import WorkspaceSearchPanel from "./components/WorkspaceSearchPanel";
 import OutlinePanel from "./components/OutlinePanel";
+import FileTreePanel from "./components/FileTreePanel";
 import { markdownHeadings } from "./lib/markdown";
 import ConfirmDialog from "./components/ConfirmDialog";
 import PromptDialog from "./components/PromptDialog";
@@ -88,10 +89,13 @@ import {
   type SearchStatus,
 } from "./lib/documentSearch";
 import {
+  DEFAULT_WORKSPACE_SEARCH_OPTIONS,
   DEFAULT_WORKSPACE_SEARCH_SCOPE,
   isWorkspaceSearchShortcut,
+  replaceInText,
   searchOpenFiles,
   searchWorkspace,
+  type WorkspaceSearchOptions,
   type OpenFileSearchSource,
   type WorkspaceSearchFile,
   type WorkspaceSearchScope,
@@ -102,6 +106,8 @@ import {
   getEditorFontSize,
   getRemoteImages,
   getSpellcheck,
+  getWorkspaceRoot,
+  setWorkspaceRoot as persistWorkspaceRoot,
   getSidebarCollapsed,
   getSidebarWidth,
   getTheme,
@@ -158,7 +164,7 @@ type ItemSnapshot = {
   previewScrollTop: number;
 };
 
-type SidebarView = "recents" | "workspaceSearch" | "outline";
+type SidebarView = "recents" | "workspaceSearch" | "outline" | "files";
 
 /** Something closed that Reopen closed (Mod+Shift+T) can bring back. A draft
     keeps its text, as closing it may have discarded it. */
@@ -333,7 +339,12 @@ function App() {
   const [replaceOpen, setReplaceOpen] = useState(false);
   const [replaceText, setReplaceText] = useState("");
   const [replaceFocusRequest, setReplaceFocusRequest] = useState(0);
-  const [workspaceRoot, setWorkspaceRoot] = useState<string | null>(null);
+  const [workspaceRoot, setWorkspaceRoot] = useState<string | null>(() =>
+    getWorkspaceRoot(),
+  );
+  const [workspaceSearchOptions, setWorkspaceSearchOptions] =
+    useState<WorkspaceSearchOptions>(DEFAULT_WORKSPACE_SEARCH_OPTIONS);
+  const [workspaceReplaceText, setWorkspaceReplaceText] = useState("");
   const [workspaceSearchScope, setWorkspaceSearchScope] =
     useState<WorkspaceSearchScope>(DEFAULT_WORKSPACE_SEARCH_SCOPE);
   const [workspaceSearchQuery, setWorkspaceSearchQuery] = useState("");
@@ -409,6 +420,7 @@ function App() {
   const workspaceSearchOpen =
     !sidebarCollapsed && sidebarView === "workspaceSearch";
   const outlineOpen = !sidebarCollapsed && sidebarView === "outline";
+  const filesOpen = !sidebarCollapsed && sidebarView === "files";
   const activeIsMarkdown = activeItem !== null && activeLanguage === "markdown";
   // Parsed only while the outline is on screen; it follows every keystroke.
   const outlineHeadings = useMemo(
@@ -1554,6 +1566,7 @@ function App() {
 
     workspaceSearchSeqRef.current++;
     setWorkspaceRoot(result.path);
+    persistWorkspaceRoot(result.path);
     setWorkspaceSearchFiles([]);
     setWorkspaceSearchStatus("idle");
     setWorkspaceSearchError(null);
@@ -1570,18 +1583,102 @@ function App() {
     setWorkspaceSearchFocusRequest((request) => request + 1);
   }
 
+  // Results follow the query and options (see the debounced effect below);
+  // the previous results stay up until the new ones arrive.
   function handleWorkspaceSearchQueryChange(next: string) {
-    workspaceSearchSeqRef.current++;
     setWorkspaceSearchQuery(next);
-    setWorkspaceSearchFiles([]);
-    setWorkspaceSearchStatus("idle");
-    setWorkspaceSearchError(null);
+    if (next.trim() === "") {
+      workspaceSearchSeqRef.current++;
+      setWorkspaceSearchFiles([]);
+      setWorkspaceSearchStatus("idle");
+      setWorkspaceSearchError(null);
+    }
+  }
+
+  function handleToggleFiles() {
+    if (filesOpen) {
+      setSidebarView("recents");
+      return;
+    }
+    setSidebarView("files");
+    if (sidebarCollapsed) {
+      setSidebarCollapsed(false);
+      persistSidebarCollapsed(false);
+    }
+  }
+
+  /**
+   * Replace every match in every file in the results. Nothing is written: the
+   * changed files open (or update) as unsaved documents, to be reviewed and
+   * saved — Save all does them at once.
+   */
+  async function handleWorkspaceReplaceAll() {
+    const query = workspaceSearchQuery.trim();
+    if (query === "") return;
+    const options = workspaceSearchOptions;
+    const replacement = workspaceReplaceText;
+    for (const file of workspaceSearchFiles) {
+      const existing =
+        itemsRef.current.find((t) => t.id === file.itemId) ??
+        (file.path ? itemsRef.current.find((t) => t.path === file.path) : undefined);
+
+      if (existing && existing.id === activeIdRef.current && editorRef.current) {
+        // Through the editor, so the change is one undoable edit.
+        editorRef.current.search(query, undefined, options);
+        editorRef.current.replaceAll(replacement);
+        if (!searchOpen) editorRef.current.clearSearch();
+        continue;
+      }
+
+      let base: { text: string; savedText: string; format: TextFormat; savedFormat: TextFormat };
+      if (existing?.loaded) {
+        base = existing;
+      } else {
+        const path = existing?.path ?? file.path;
+        if (!path) continue;
+        const read = await openTextFileByPath(path);
+        if (read.kind !== "ok") continue;
+        base = { text: read.content, savedText: read.content, format: read.format, savedFormat: read.format };
+      }
+      const { text, count } = replaceInText(base.text, query, options, replacement);
+      if (count === 0) continue;
+
+      if (existing) {
+        // A kept editor state would show the text from before the replace.
+        editorStatesRef.current.delete(existing.id);
+        setItems((list) =>
+          list.map((t) =>
+            t.id === existing.id
+              ? { ...t, ...base, text, loaded: true, lastActive: nextActive() }
+              : t,
+          ),
+        );
+      } else if (file.path) {
+        const item: RecentItem = {
+          id: nextItemId(),
+          kind: "file",
+          path: file.path,
+          name: file.name,
+          loaded: true,
+          ...base,
+          text,
+          lastActive: nextActive(),
+          languageOverride: null,
+          diskBaseline: null,
+          external: null,
+        };
+        itemsRef.current = [...itemsRef.current, item];
+        setItems((list) => [...list, item]);
+      }
+    }
+    void handleRunWorkspaceSearch();
   }
 
   async function handleRunWorkspaceSearch() {
     const query = workspaceSearchQuery.trim();
     if (query.length === 0) return;
 
+    const options = workspaceSearchOptions;
     if (workspaceSearchScope === "openFiles") {
       const openItems = itemsRef.current;
       if (openItems.length === 0) return;
@@ -1617,7 +1714,7 @@ function App() {
       ).filter((source): source is OpenFileSearchSource => source !== null);
       if (sequence !== workspaceSearchSeqRef.current) return;
 
-      setWorkspaceSearchFiles(searchOpenFiles(sources, query));
+      setWorkspaceSearchFiles(searchOpenFiles(sources, query, options));
       setWorkspaceSearchStatus("complete");
       return;
     }
@@ -1628,7 +1725,7 @@ function App() {
     const sequence = ++workspaceSearchSeqRef.current;
     setWorkspaceSearchStatus("searching");
     setWorkspaceSearchError(null);
-    const result = await searchWorkspace(rootPath, query);
+    const result = await searchWorkspace(rootPath, query, options);
     if (sequence !== workspaceSearchSeqRef.current) return;
 
     if (result.kind === "ok") {
@@ -1732,6 +1829,7 @@ function App() {
   const handleCloseActiveRef = useRef(handleCloseActive);
   const handleCycleRef = useRef(handleCycle);
   const handleDropRef = useRef(handleDrop);
+  const handleToggleFilesRef = useRef(handleToggleFiles);
   const handleOpenWorkspaceSearchRef = useRef(handleOpenWorkspaceSearch);
   const handleToggleOutlineRef = useRef(handleToggleOutline);
   const handleCloseSearchRef = useRef(handleCloseSearch);
@@ -1751,11 +1849,31 @@ function App() {
     handleCloseActiveRef.current = handleCloseActive;
     handleCycleRef.current = handleCycle;
     handleDropRef.current = handleDrop;
+    handleToggleFilesRef.current = handleToggleFiles;
     handleOpenWorkspaceSearchRef.current = handleOpenWorkspaceSearch;
     handleToggleOutlineRef.current = handleToggleOutline;
     handleCloseSearchRef.current = handleCloseSearch;
     checkAgainstDiskRef.current = checkOpenFilesAgainstDisk;
   });
+
+  // --- Folder / open-file search follows typing, a moment after it pauses. ---
+  const runWorkspaceSearchRef = useRef(handleRunWorkspaceSearch);
+  useEffect(() => {
+    runWorkspaceSearchRef.current = handleRunWorkspaceSearch;
+  });
+  useEffect(() => {
+    if (!workspaceSearchOpen || workspaceSearchQuery.trim() === "") return;
+    const handle = setTimeout(() => {
+      void runWorkspaceSearchRef.current();
+    }, 250);
+    return () => clearTimeout(handle);
+  }, [
+    workspaceSearchOpen,
+    workspaceSearchQuery,
+    workspaceSearchOptions,
+    workspaceSearchScope,
+    workspaceRoot,
+  ]);
 
   // --- Files dropped onto the window. ---
   useEffect(() => {
@@ -1870,6 +1988,12 @@ function App() {
         handleCloseActiveRef.current();
         return;
       }
+      if (mod && e.shiftKey && !e.altKey && e.code === "KeyE") {
+        e.preventDefault();
+        e.stopPropagation();
+        handleToggleFilesRef.current();
+        return;
+      }
       if (mod && e.shiftKey && !e.altKey && e.key.toLowerCase() === "o") {
         e.preventDefault();
         e.stopPropagation();
@@ -1939,6 +2063,15 @@ function App() {
                 onRename={setRenameTarget}
                 onTrash={setTrashTarget}
               />
+            ) : sidebarView === "files" ? (
+              <FileTreePanel
+                key={workspaceRoot ?? ""}
+                rootPath={workspaceRoot}
+                activePath={activeItem?.path ?? null}
+                onChooseFolder={() => void handleChooseWorkspaceRoot()}
+                onOpenFile={(path) => void openPaths([path])}
+                onClose={() => setSidebarView("recents")}
+              />
             ) : sidebarView === "outline" ? (
               <OutlinePanel
                 fileName={activeItem?.name ?? null}
@@ -1965,6 +2098,11 @@ function App() {
                   void handleWorkspaceSearchResult(file, lineNumber)
                 }
                 onClose={handleCloseWorkspaceSearch}
+                options={workspaceSearchOptions}
+                onOptionsChange={setWorkspaceSearchOptions}
+                replaceText={workspaceReplaceText}
+                onReplaceTextChange={setWorkspaceReplaceText}
+                onReplaceAll={() => void handleWorkspaceReplaceAll()}
               />
             )}
           </aside>
@@ -1990,6 +2128,8 @@ function App() {
           searchEnabled={activeItem !== null}
           workspaceSearchOpen={workspaceSearchOpen}
           outlineOpen={outlineOpen}
+          filesOpen={filesOpen}
+          onToggleFiles={handleToggleFiles}
           modKey={modKey}
           onToggleSidebar={handleToggleSidebar}
           onNewFile={handleNewFile}

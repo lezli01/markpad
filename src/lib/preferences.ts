@@ -15,6 +15,7 @@ const SKIPPED_UPDATE_KEY = "markpad.skippedUpdate";
 const REMOTE_IMAGES_KEY = "markpad.remoteImages";
 const SPELLCHECK_KEY = "markpad.spellcheck";
 const FONT_SIZE_KEY = "markpad.editorFontSize";
+const WORKSPACE_ROOT_KEY = "markpad.workspaceRoot";
 
 // The recents sidebar can be dragged between these bounds; the default sits
 // comfortably for typical filenames without crowding the editor.
@@ -257,5 +258,24 @@ export function setEditorFontSize(px: number): void {
     window.localStorage.setItem(FONT_SIZE_KEY, String(clampFontSize(px)));
   } catch (err) {
     console.warn("Failed to persist editor font size preference:", err);
+  }
+}
+
+/** The folder shown in the file tree and searched by folder search. */
+export function getWorkspaceRoot(): string | null {
+  try {
+    const stored = window.localStorage.getItem(WORKSPACE_ROOT_KEY);
+    return stored !== null && stored !== "" ? stored : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setWorkspaceRoot(path: string | null): void {
+  try {
+    if (path === null) window.localStorage.removeItem(WORKSPACE_ROOT_KEY);
+    else window.localStorage.setItem(WORKSPACE_ROOT_KEY, path);
+  } catch (err) {
+    console.warn("Failed to persist workspace folder:", err);
   }
 }

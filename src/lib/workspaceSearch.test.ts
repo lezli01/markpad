@@ -3,6 +3,7 @@ import {
   countWorkspaceSearchMatches,
   DEFAULT_WORKSPACE_SEARCH_SCOPE,
   isWorkspaceSearchShortcut,
+  replaceInText,
   searchOpenFiles,
   type WorkspaceSearchFile,
 } from "./workspaceSearch";
@@ -124,5 +125,28 @@ describe("open file search", () => {
         "   ",
       ),
     ).toEqual([]);
+  });
+});
+
+describe("search options across files", () => {
+  const base = { matchCase: false, wholeWord: false, regexp: false };
+  const sources = [{ itemId: "a", name: "a.md", path: "/a.md", content: "Cat\ncategory\nnothing" }];
+
+  it("applies match options to open files", () => {
+    expect(searchOpenFiles(sources, "cat")[0].matches).toHaveLength(2);
+    expect(searchOpenFiles(sources, "Cat", { ...base, matchCase: true })[0].matches).toHaveLength(1);
+    expect(searchOpenFiles(sources, "cat", { ...base, wholeWord: true })[0].matches).toHaveLength(1);
+    expect(searchOpenFiles(sources, "^c.t$", { ...base, regexp: true })[0].matches).toHaveLength(1);
+    expect(searchOpenFiles(sources, "(", { ...base, regexp: true })).toHaveLength(0);
+  });
+
+  it("replaces like the find bar", () => {
+    expect(replaceInText("a cat, a Cat", "cat", base, "dog")).toEqual({ text: "a dog, a dog", count: 2 });
+    expect(replaceInText("x-1 y-2", "(\\w)-(\\d)", { ...base, regexp: true }, "$2$1 $$ $&")).toEqual({
+      text: "1x $ x-1 2y $ y-2",
+      count: 2,
+    });
+    expect(replaceInText("cost $5", "$5", base, "$6")).toEqual({ text: "cost $6", count: 1 });
+    expect(replaceInText("aa", "x*", { ...base, regexp: true }, "-")).toEqual({ text: "aa", count: 0 });
   });
 });
