@@ -1,6 +1,6 @@
 [package]
 name = "markpad"
-version = "0.15.1"
+version = "0.16.0"
 description = "Markdown editor with live preview"
 authors = ["lezli01"]
 license = "MIT"
