@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.16.0](https://github.com/lezli01/markpad/compare/v0.15.1...v0.16.0) (2026-12-21)
+
+
+### Features
+
+* **app:** menu bar, settings, export and print, zoom, resizable split ([b156e39](https://github.com/lezli01/markpad/commit/b156e390eb6fc988b9237e47a7bc7fd682c0b9ac))
+* cover the editor gaps (files, preview, editor, search, menus, settings) ([b9bd931](https://github.com/lezli01/markpad/commit/b9bd931bd491d71ffc2b1a1a141a025fd6a30c65))
+* **editor:** markdown highlighting, Tab indent, bracket pairing, paste-to-link ([e3c6b19](https://github.com/lezli01/markpad/commit/e3c6b19cc437f719984914fe3312e474bc02d792))
+* **editor:** status bar and go to line ([87df6ba](https://github.com/lezli01/markpad/commit/87df6bab077784b8d0e21c10398de60ac29cda3f))
+* **files:** save as, save all, rename, trash, reopen closed, drop and paste ([6eab1e7](https://github.com/lezli01/markpad/commit/6eab1e7b6f075c82c561f4e152b721d110b13c4c))
+* **preview:** local images, code highlighting and GitHub-flavoured extras ([16e0950](https://github.com/lezli01/markpad/commit/16e0950730f6c7f7eda9ace531cb1f81b44395c9))
+* **search:** find and replace, with match case, whole word and regex ([c0e8eb3](https://github.com/lezli01/markpad/commit/c0e8eb327c23cddff6d11cbc4d887badf09109d5))
+* **sidebar:** file tree, remembered folder, richer folder search ([171bfbf](https://github.com/lezli01/markpad/commit/171bfbf189ae0e4c994e1e8386c7735bacd9b4aa))
+
+
+### Bug Fixes
+
+* **autosave:** save every edited file, not only the active one ([815cdb3](https://github.com/lezli01/markpad/commit/815cdb3c0394880318a4027c92b2d7c8b3f62cbe))
+* **files:** decode UTF-16 with as_chunks for newer clippy ([e862a43](https://github.com/lezli01/markpad/commit/e862a437d8bcc817dfb23c738981b5d3f626bd19))
+* **files:** preserve encoding, BOM and line endings; save atomically ([3e1f5da](https://github.com/lezli01/markpad/commit/3e1f5da0a78594a935529a989baf2261d66b64d7))
+* **search:** line up the replace field with the find field ([3968f35](https://github.com/lezli01/markpad/commit/3968f357630e051a3efa8713865a4089a7994d12))
+* **session:** flush the session before the app quits ([145c568](https://github.com/lezli01/markpad/commit/145c56851596c9f48cb632f6a797c6ef7447fe71))
+* **window:** allow setting the window title ([3faa5d0](https://github.com/lezli01/markpad/commit/3faa5d048ca37d9385c05d63d57093a8f95e3859))
+
 ## [0.15.1](https://github.com/lezli01/markpad/compare/v0.15.0...v0.15.1) (2026-12-13)
 
 
