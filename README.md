@@ -57,10 +57,14 @@ It is released under the [MIT License](LICENSE) and created by `lezli01` at
 Open a `.md` file and MarkPad treats editing and previewing as first-class,
 side-by-side work:
 
-- **Live split-pane preview.** Edit Markdown in a line-numbered editor on the left, see it rendered on the right.
+- **Live split-pane preview.** Edit Markdown in a line-numbered editor on the left, see it rendered on the right. Drag the divider to give either side more room; the split is remembered.
+- **Rich Markdown preview.** Local images (relative or absolute paths), syntax-highlighted code, task lists you can tick in the preview, footnotes, definition lists, emoji shortcodes, GitHub alerts (`> [!NOTE]`), YAML front matter shown as a block, and `$…$` / `$$…$$` math rendered with KaTeX, which loads only when a document has math.
+- **Markdown editing comforts.** Syntax highlighting (fenced code by language), Tab and Shift+Tab indent, paired brackets and quotes, pasting a URL over selected text makes a link, and pasting an image saves it to an `assets/` folder beside the document and links it. Spellcheck and the font size are in Settings.
 - **Synced scrolling.** In split view the panes follow each other — scroll either one and the other tracks the same part of the document, staying aligned even across tall images and long code blocks.
-- **Find in the active document.** Use the toolbar magnifier or `Ctrl/⌘+F` to open MarkPad's own search bar instead of the webview's full-interface find. Every match is highlighted with a live position/count; `Enter` and `Shift+Enter` move forward and backward with wraparound, and `Escape` closes search. In preview-only mode it searches the rendered text instead, so `**bold** text` is found as `bold text`; in split view the preview highlights its matches alongside the editor's.
-- **Search across open files or a folder.** Open the dedicated search sidebar from the toolbar or with `Ctrl/⌘+Shift+F`. It searches every file currently open in MarkPad by default — including unsaved drafts and edits — or you can switch to a selected folder and scan every Markdown, JSON, YAML, and XML file beneath it (SVGs are left out, as their path data would drown the results). Results are grouped by file with paths, matching line numbers, and text previews; selecting one activates the file and places the cursor on that line, or in preview-only mode scrolls to it and briefly highlights the block.
+- **Find in the active document.** Use the toolbar magnifier or `Ctrl/⌘+F` to open MarkPad's own search bar instead of the webview's full-interface find. Every match is highlighted with a live position/count; `Enter` and `Shift+Enter` move forward and backward with wraparound, and `Escape` closes search. Match case, whole word, and regular expression toggles sit in the field, and the chevron (or `Ctrl+H`, `⌘⌥F` on macOS) opens Replace and Replace all. In preview-only mode it searches the rendered text instead, so `**bold** text` is found as `bold text`; in split view the preview highlights its matches alongside the editor's.
+- **Search across open files or a folder.** Open the dedicated search sidebar from the toolbar or with `Ctrl/⌘+Shift+F`. It searches every file currently open in MarkPad by default — including unsaved drafts and edits — or you can switch to a selected folder and scan every Markdown, JSON, YAML, and XML file beneath it (SVGs are left out, as their path data would drown the results). Results are grouped by file with paths, matching line numbers, and text previews; selecting one activates the file and places the cursor on that line, or in preview-only mode scrolls to it and briefly highlights the block. Results follow your typing; match case, whole word, and regular expression apply here too, and folder search can be narrowed with include/exclude patterns (`docs/**, *.md`). **Replace all** changes every result, leaving the changed files open as unsaved documents to review and save.
+- **File tree.** Browse the chosen folder from the sidebar (`Ctrl/⌘+Shift+E`) and click a document to open it. The folder is remembered, and folder search uses the same one.
+- **Status bar and Go to line.** The status bar shows line and column, word count and reading time, and the file's encoding and line endings. `Ctrl+G` jumps to a line (`42` or `42:7`).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/search-dark.png">
@@ -78,7 +82,7 @@ side-by-side work:
   <img src="docs/images/diagram-light.png" alt="MarkPad rendering a diagram: a mermaid flowchart fence in the editor on the left, drawn on the right as a left-to-right graph from Upload API through a Work queue cylinder to a Scanner that branches to Object store, Quarantine, and Audit log">
 </picture>
 
-- **Three view modes.** Editor-only, preview-only, or side-by-side — switch at any time without losing the editor's content, selection, or undo history.
+- **Three view modes.** Editor-only, preview-only, or side-by-side (`Ctrl/⌘+1`, `2`, `3`) — switch at any time without losing the editor's content, selection, or undo history.
 - **JSON file support.** Open a `.json` file (or switch any buffer with the pane-header language toggle) for syntax highlighting, live validation, line numbers, and collapse/expand of objects and arrays — plus one-click Format (2-space indent, `Shift+Alt+F`), Minify, and Sort keys. JSON documents are editor-only; the Markdown preview and format toolbar step aside while one is active.
 - **JSON typing comforts.** In a JSON document the editor fills in the punctuation as you type: `{`, `[` and `"` bring their closing partner, typing the closer steps over it, and Backspace between an empty pair removes both. Property names and string values get their quotes from the first character typed — `true`, `false`, `null` and numbers stay bare — and the separating comma appears with the first character of the next member, so a half-finished document is still valid JSON. Typing `:` at the end of a key steps out of the quotes, `}` and `]` re-indent their line, and JSON pasted into an empty buffer is pretty-printed. Every automatic insertion undoes on its own with `Ctrl+Z`.
 
@@ -101,16 +105,19 @@ side-by-side work:
 - **Recents context menu.** Right-click an entry for its full path, Copy full path, Copy file name, Reveal in file manager, and the bulk closes — Close, Close others, Close all above, Close all below, Close all saved, and Close all. Bulk closes skip anything with unsaved edits, so they never open a prompt and never lose a draft; each entry shows how many items it would close and greys out at zero.
 - **Collapsible, resizable sidebar.** Drag the divider to resize the recent-files or search panel, or hide it entirely for distraction-free writing with the toolbar toggle or `Ctrl+\`; the width and collapsed state persist.
 - **New empty file.** Start a fresh Markdown document from the toolbar or `Ctrl+N` / `⌘N`; it appears in the recents list as an untitled draft, and the first Save prompts for a path.
-- **Light and dark theme.** Honors the operating system's appearance preference by default, with a manual toggle in the toolbar.
+- **Light and dark theme.** Follows the operating system's appearance by default, with a toggle in the toolbar and a fixed choice in Settings.
+- **Menu bar, Settings, and shortcuts.** A native menu on every platform; Settings (`Ctrl/⌘+,`) for theme, zoom, font size, spellcheck, auto-save, web images and update checks; and a keyboard shortcuts reference on `F1`. `Ctrl/⌘+=`, `-` and `0` zoom the window.
+- **Export and print.** Export as a standalone HTML page, copy the rendered document as rich text (Copy as HTML), or print it (`Ctrl/⌘+P`) — the system print dialog also saves a PDF.
 - **Open files from disk.** Native file picker biased toward `.md`, `.markdown`, `.json`, `.yaml`, `.yml`, and the XML family, with a fallback to all files.
 - **Open files from your file manager.** Set MarkPad as the default for `.md`, `.json`, `.yaml`, or `.xml` and a double-click opens MarkPad (or routes to the running instance).
 - **One window per user.** MarkPad runs as a single instance; new file requests bring the existing window to the foreground.
-- **Save back to disk.** Manual Save plus a visible modified indicator in the recents list so you always know whether your edits are on disk.
-- **Optional auto-save.** Tick the box once and edits land on disk shortly after you stop typing, while a file is open.
+- **Save back to disk.** Save, Save As (`Ctrl/⌘+Shift+S`) and Save All (`Ctrl/⌘+Alt+S`), with a modified indicator in the recents list. Files keep their encoding (UTF-8 with or without BOM, UTF-16, or Windows-1252) and line endings (LF or CRLF), shown and changeable in the status bar, and each save is written to a temporary file first so a crash can't leave half a file.
+- **Manage files.** Rename and Move to trash from the recents menu, close with `Ctrl/⌘+W`, reopen the last closed file with `Ctrl/⌘+Shift+T`, move between files with `Ctrl+Tab`, and drop files on the window to open them.
+- **Optional auto-save.** Tick the box once and edits land on disk shortly after you stop typing, in every open file with a path.
 - **Unsaved-change guard.** Closing an item only drops it from the recents list; the file on disk is untouched. Closing one that has unsaved edits prompts to Save, Discard, or Cancel so reflex clicks don't lose work.
 - **Notices outside edits.** Change an open file in another program and MarkPad tells you when you come back to the window, offering **Reload from disk** or **Keep my version**; other open files that changed are marked in the recents list. A file merely touched, or saved with the same content, says nothing. Auto-save pauses until you answer, so it can never overwrite the other program's work behind your back, and a file deleted out from under you says so rather than offering a reload — your copy stays open, and saving writes the file again.
 - **Resumes where you left off.** Your recent-files list and the active document are restored on launch — including unsaved drafts and untitled documents, whose contents are saved locally so edits survive a restart. Files that have been moved or deleted are dropped when reopened.
-- **Persistent preferences.** Theme, view mode, auto-save, and the sidebar's width and collapsed state are remembered between launches, stored locally.
+- **Persistent preferences.** Settings, view mode, the split, the sidebar's width and collapsed state, and the window's size and position are remembered between launches, stored locally.
 - **In-app updates.** When a newer version is out, MarkPad offers it once you pause typing, downloads it while you keep writing, and restarts only when you say so — unsaved drafts included. Choose **Later** or **Skip this version** to put it off. If you installed the `.rpm`, MarkPad tells you about the update but opens the download page instead of installing it. Versions up to 0.14.1 can't do this yet, so download the next release by hand once from the [releases page](https://github.com/lezli01/markpad/releases/latest).
 - **Responsive layout.** Side-by-side on a normal window, stacks vertically at narrow widths.
 - **Safe preview.** Rendered HTML is sanitized with DOMPurify before display — diagram SVG included, since it is generated from the same untrusted document.
@@ -121,7 +128,9 @@ side-by-side work:
 - [React 19](https://react.dev/) + [TypeScript](https://www.typescriptlang.org/)
 - [Vite](https://vitejs.dev/) — dev server and build
 - [CodeMirror 6](https://codemirror.net/) — editor
-- [markdown-it](https://github.com/markdown-it/markdown-it) — Markdown rendering
+- [markdown-it](https://github.com/markdown-it/markdown-it) — Markdown rendering, with its footnote, definition list and emoji plugins
+- [highlight.js](https://highlightjs.org/) — code highlighting in the preview
+- [KaTeX](https://katex.org/) — math
 - [yaml](https://eemeli.org/yaml/) — YAML parsing, validation, and comment-preserving rewrites
 - [saxes](https://github.com/lddubeau/saxes) — XML validation
 - [Mermaid](https://mermaid.js.org/) — diagrams from ` ```mermaid ` blocks
@@ -197,11 +206,17 @@ download. To turn it off, open the updates button in the toolbar and untick **Ch
 for updates automatically**; **Check now** still works. Updates are downloaded and
 installed only when you choose to.
 
+Images in a document that point at the web (`![](https://…)`) are loaded by the
+preview, as in any Markdown viewer, which tells that image's server your IP address
+and that the image was viewed. To stop that, open **Settings** and untick **Load
+images from the web**; such images then show as blocked. Exported HTML follows the
+same setting.
+
 ## Project Status
 
 Early development, but already usable day-to-day. The split-pane workspace, the
 recent-files sidebar with draft persistence, file open/save, view modes, theming,
-auto-save, folder-wide content search, JSON, YAML and XML editing with formatting and
+auto-save, find and replace, folder-wide search and file tree, export and print, JSON, YAML and XML editing with formatting and
 folding, OS file-association handling, single-instance routing, outside-edit
 detection, and session restore are working today. Specs for shipped and
 in-progress features live under
